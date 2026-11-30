@@ -358,6 +358,7 @@ export function RecordingStudio({ view, url, navigate }: HostProps) {
 
 - **`Segment.taskHint`** 是分段 `task` 为 `null` 时显示的文字（例如另一种语言的任务，而用户正在用自己的语言填写）。它以弱化样式显示在分段列表和详情中，取代“继承任务”文案，并作为任务输入框的占位符。**`SegmentSubtask.labelHint`** 对空的子任务 `label` 做同样的事，显示在子任务轨道和重命名对话框中；带提示的空标签是有效的，导出时它的帧算作未标注。提示永远不是值：查看器发出的变更都不包含它，也永远不会被导出。
 - **`cameraLabels`** 按特征键为相机命名，例如 `{ 'observation.images.head_left': t('cameras.headLeft') }`。面板标题、读屏器为面板播报的区域名称和提到相机的文案使用它；更新名称会直接重命名已显示的面板，不会重新布局。没有名称的相机保留键的最后一段（`head_left`）。设置名称后，键仍显示在面板标题的提示框和相机的技术详情中。
+- **`cameraPosters`** 按特征键为每个相机提供一张静态图（浏览器可加载的图片 URL，例如所打开片段的签名封面帧）。相机立即显示它并带一个小的加载标记，自身第一帧解码后即替换；加载失败或无法解码其编码的相机显示相应提示。
 
 ### 选择与深层链接 {#selection-and-deep-links}
 
@@ -492,31 +493,32 @@ const LeRobotViewer = dynamic(
 
 常用属性：
 
-| 属性                       | 作用                                                                       |
-| -------------------------- | -------------------------------------------------------------------------- |
-| `dataSource`               | 远程归档 URL、远程文件清单或自定义 `DataSource`                            |
-| `theme`                    | `light`、`dark` 或 `system`                                                |
-| `language`                 | `en`、`zh` 或 `ja`（`zh` 与 `ja` 在首次渲染前按需加载）                    |
-| `showSidebar`              | 显示或隐藏 Episode 侧栏                                                    |
-| `showPlaybackBar`          | 显示或隐藏播放控制栏                                                       |
-| `enableKeyboardShortcuts`  | 启用或关闭查看器快捷键                                                     |
-| `keyboardScope`            | 查看器接收哪些在它外部按下的键；见[键盘](#keyboard)                        |
-| `onFatalError`             | 接收加载失败信息，并自行显示错误状态                                       |
-| `onExport`                 | 用户点击宿主导出按钮时的回调                                               |
-| `auxiliarySeries`          | 要绘制的额外时间序列，见[绘制额外的时间序列](#绘制额外的时间序列)          |
-| `onAuxiliarySeriesWarning` | 接收额外序列的警告                                                         |
-| `annotation`               | 由宿主控制的分段：`value`、`onChange`、`saveState`                         |
-| `readOnly`                 | 只显示分段和审核，不显示任何编辑控件                                       |
-| `fields`                   | 每个分段上可设置的值（`select`、`tags`、`text`）                           |
-| `messages`                 | 按键替换任意内置文案                                                       |
-| `markers`                  | 时间轴上按严重程度着色的区间，见[标记](#markers-and-read-only-suggestions) |
-| `markerLanes`              | 具名的标记行；`navigable` 行可用 `Shift+.` / `Shift+,` 和按钮逐个前进      |
-| `cameraLabels`             | 按特征键设置的相机名称，见[提示文字与相机名称](#hints-and-camera-names)    |
-| `overlaySegments`          | 分段轨道上方细条中的只读分段                                               |
-| `extensions`               | 宿主工具栏项和通知，见[工具栏与通知](#toolbar-and-notices)                 |
-| `initialSelection`         | 打开时定位到某个 episode、分段和时间（只应用一次）                         |
-| `onSelectionChange`        | 跟随 episode、分段和时间，见[选择](#selection-and-deep-links)              |
-| `themeTokens`              | 在查看器根元素上设置宿主的颜色、圆角和字体                                 |
+| 属性                       | 作用                                                                                  |
+| -------------------------- | ------------------------------------------------------------------------------------- |
+| `dataSource`               | 远程归档 URL、远程文件清单或自定义 `DataSource`                                       |
+| `theme`                    | `light`、`dark` 或 `system`                                                           |
+| `language`                 | `en`、`zh` 或 `ja`（`zh` 与 `ja` 在首次渲染前按需加载）                               |
+| `showSidebar`              | 显示或隐藏 Episode 侧栏                                                               |
+| `showPlaybackBar`          | 显示或隐藏播放控制栏                                                                  |
+| `enableKeyboardShortcuts`  | 启用或关闭查看器快捷键                                                                |
+| `keyboardScope`            | 查看器接收哪些在它外部按下的键；见[键盘](#keyboard)                                   |
+| `onFatalError`             | 接收加载失败信息，并自行显示错误状态                                                  |
+| `onExport`                 | 用户点击宿主导出按钮时的回调                                                          |
+| `auxiliarySeries`          | 要绘制的额外时间序列，见[绘制额外的时间序列](#绘制额外的时间序列)                     |
+| `onAuxiliarySeriesWarning` | 接收额外序列的警告                                                                    |
+| `annotation`               | 由宿主控制的分段：`value`、`onChange`、`saveState`                                    |
+| `readOnly`                 | 只显示分段和审核，不显示任何编辑控件                                                  |
+| `fields`                   | 每个分段上可设置的值（`select`、`tags`、`text`）                                      |
+| `messages`                 | 按键替换任意内置文案                                                                  |
+| `markers`                  | 时间轴上按严重程度着色的区间，见[标记](#markers-and-read-only-suggestions)            |
+| `markerLanes`              | 具名的标记行；`navigable` 行可用 `Shift+.` / `Shift+,` 和按钮逐个前进                 |
+| `cameraLabels`             | 按特征键设置的相机名称，见[提示文字与相机名称](#hints-and-camera-names)               |
+| `cameraPosters`            | 每个相机的静态图，显示到其第一帧出现，见[提示文字与相机名称](#hints-and-camera-names) |
+| `overlaySegments`          | 分段轨道上方细条中的只读分段                                                          |
+| `extensions`               | 宿主工具栏项和通知，见[工具栏与通知](#toolbar-and-notices)                            |
+| `initialSelection`         | 打开时定位到某个 episode、分段和时间（只应用一次）                                    |
+| `onSelectionChange`        | 跟随 episode、分段和时间，见[选择](#selection-and-deep-links)                         |
+| `themeTokens`              | 在查看器根元素上设置宿主的颜色、圆角和字体                                            |
 
 `onExport` 只是回调，不包含独立应用中的导出引擎。
 
@@ -545,6 +547,7 @@ const LeRobotViewer = dynamic(
 - 为查看器的父元素设置明确高度。
 - 查看器的根元素是带标签的 `region` 地标（不是 `main`），可以放在宿主页面自己的 `main` 里。
 - 加载前会检查每个相机声明的编码（`info.features[key].info` 中的 `video.codec`，或 LeRobot v2.1 及较早的 Hub 数据集写在 `video_info` 中的同名字段）。浏览器无法解码时，该相机显示注明编码的提示，而不是一个坏掉的播放器。
+- 相机按顺序开始加载，慢速链路上先出现时间轴和第一个相机：片段时间轴就绪前不读取任何视频；随后加载布局中的第一个相机（按数据集特征顺序），同时加载其余图表列和 `auxiliarySeries`；该相机显示第一帧（或失败，或 4 秒后）且图表就绪后，其余相机才开始加载。播放会让所有相机同时开始。请尽量通过 HTTP/2 提供文件：HTTP/1.1 下浏览器对同一主机最多建立六个连接，播放中的相机会占满它们。
 - 使用远程压缩包时，请检查 CORS 和 HTTP Range 响应头。
 - 在 Next.js 中，请将查看器置于 Client Component，并使用 `ssr: false`。本包无需任何 `next.config` 配置：`next build`（Turbopack 或 webpack）会输出 Worker 与 WASM，在 `basePath` 下同样如此。
 - 页面或 Worker 的内容安全策略见 [Worker、WebAssembly 与内容安全策略](#worker、webassembly-与内容安全策略)。

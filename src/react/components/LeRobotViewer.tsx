@@ -16,6 +16,7 @@ import {
 } from '../../platform/datasource/remotePreflight';
 import {
   LeRobotCameraLabelsContext,
+  LeRobotCameraPostersContext,
   useLeRobotData,
   useLeRobotSegments,
 } from '../contexts/LeRobotContext';
@@ -155,6 +156,16 @@ export interface LeRobotViewerProps {
    */
   cameraLabels?: Record<string, string>;
   /**
+   * A still image of each camera at the start of the episode the viewer opens
+   * on, keyed by feature key (an image URL the browser can load, for example a
+   * signed poster frame). A camera shows its still at once and swaps in its
+   * own first frame when that is decoded; a camera without one shows the
+   * loading state. Cameras load one after another (the first camera of the
+   * layout first), so on a slow link the stills are what the reader sees
+   * first.
+   */
+  cameraPosters?: Record<string, string>;
+  /**
    * Read-only segments in a thin band above the segment track (for example
    * another process's proposals); its legend is the `overlay.legend` message.
    */
@@ -193,6 +204,7 @@ export function LeRobotViewerContent({
   markers,
   markerLanes,
   cameraLabels,
+  cameraPosters,
   overlaySegments,
   extensions,
   initialSelection,
@@ -505,17 +517,19 @@ export function LeRobotViewerContent({
   return (
     <AuxiliarySeriesProvider series={auxiliarySeries} onWarning={onAuxiliarySeriesWarning}>
       <LeRobotCameraLabelsContext.Provider value={cameraLabels}>
-        <ViewerLayout
-          showSidebar={showSidebar}
-          showPlaybackBar={showPlaybackBar}
-          showToaster={false}
-          sidebar={<EpisodeSidebar />}
-          sidebarHeader={sidebarHeader}
-          hostChrome={extensions && extensions.length > 0 ? hostChrome : null}
-          emptyState={emptyState}
-          blockingState={offlineWhileOpening ? offlineState : null}
-          onRetry={handleRetry}
-        />
+        <LeRobotCameraPostersContext.Provider value={cameraPosters}>
+          <ViewerLayout
+            showSidebar={showSidebar}
+            showPlaybackBar={showPlaybackBar}
+            showToaster={false}
+            sidebar={<EpisodeSidebar />}
+            sidebarHeader={sidebarHeader}
+            hostChrome={extensions && extensions.length > 0 ? hostChrome : null}
+            emptyState={emptyState}
+            blockingState={offlineWhileOpening ? offlineState : null}
+            onRetry={handleRetry}
+          />
+        </LeRobotCameraPostersContext.Provider>
       </LeRobotCameraLabelsContext.Provider>
       <SelectionBridge captureRef={captureSelectionRef} onSelectionChange={onSelectionChange} />
     </AuxiliarySeriesProvider>
@@ -543,6 +557,7 @@ export const LeRobotViewer: React.FC<LeRobotViewerProps> = ({
   markers,
   markerLanes,
   cameraLabels,
+  cameraPosters,
   overlaySegments,
   extensions,
   initialSelection,
@@ -575,6 +590,7 @@ export const LeRobotViewer: React.FC<LeRobotViewerProps> = ({
         markers={markers}
         markerLanes={markerLanes}
         cameraLabels={cameraLabels}
+        cameraPosters={cameraPosters}
         overlaySegments={overlaySegments}
         extensions={extensions}
         initialSelection={initialSelection}

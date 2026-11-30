@@ -223,6 +223,15 @@ export const LeRobotCameraLabelsContext = createContext<
   Readonly<Record<string, string>> | undefined
 >(undefined);
 
+/** Host stills of camera features, keyed by feature key (`cameraPosters`). */
+export const LeRobotCameraPostersContext = createContext<
+  Readonly<Record<string, string>> | undefined
+>(undefined);
+
+/** The host's still of one camera, if any. */
+export const useCameraPoster = (featureKey: string): string | undefined =>
+  useContext(LeRobotCameraPostersContext)?.[featureKey];
+
 /** How a camera is named for people. */
 export interface CameraName {
   /** The host's label, else the last part of the key. */

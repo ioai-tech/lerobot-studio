@@ -6,6 +6,7 @@ import { PlaybackBar } from '../../components/Playback/PlaybackBar';
 import { Toaster } from '../../components/ui/toaster';
 import { useLeRobotData, useLeRobotSegments } from '../../contexts/LeRobotContext';
 import { useLoading } from '../../contexts/LoadingContext';
+import { CameraScheduleProvider } from '../../contexts/CameraScheduleContext';
 import { ErrorState } from '../../components/Commons/ErrorState';
 import { LoadFailureLine } from '../../components/Commons/LoadFailureLine';
 import { useBrowserOnline } from '../../hooks/useBrowserOnline';
@@ -45,6 +46,9 @@ const LazyDockviewLayout = lazyChunk(
   async () => (await loadDockviewLayout()).DockviewLayout,
   <DockviewLoading />,
 );
+
+/** The episode sidebar's width before the reader resizes it. */
+const SIDEBAR_DEFAULT_WIDTH_PX = 256;
 
 export type ViewerLayoutProps = {
   showSidebar?: boolean;
@@ -119,11 +123,19 @@ export function ViewerLayout({
       if (!retryEpisode()) clearError();
     });
 
+  /**
+   * While a dataset opens, the sidebar's column and the playback bar's row
+   * are held at their size, so the cameras and charts do not jump sideways
+   * and up when the episode list arrives (VS-06: CLS 0.16 from this shift).
+   */
+  const opening = !hasData && !errorTask && (Boolean(activeTask) || info !== null);
+  const reserveSidebar = opening && showSidebar && Boolean(sidebar) && !stacked;
+
   const sidebarElement = shouldShowSidebar ? (
     <ResizableSidebar
       key="sidebar"
       orientation={stacked ? 'vertical' : 'horizontal'}
-      defaultWidth={256}
+      defaultWidth={SIDEBAR_DEFAULT_WIDTH_PX}
       minWidth={200}
       maxWidth={600}
       handleLabel={t('sidebar.resizeHandle')}
@@ -133,6 +145,12 @@ export function ViewerLayout({
       {hostChrome ? <div className="shrink-0 border-b border-border/50">{hostChrome}</div> : null}
       <div className="flex flex-1 min-h-0 flex-col overflow-hidden">{sidebar}</div>
     </ResizableSidebar>
+  ) : reserveSidebar ? (
+    // The sidebar and its splitter, at their default size and with no content.
+    <div key="sidebar" aria-hidden data-testid="lerobot-sidebar-reserved" className="flex shrink-0">
+      <div className="h-full border-r bg-background" style={{ width: SIDEBAR_DEFAULT_WIDTH_PX }} />
+      <div className="w-1 bg-border" />
+    </div>
   ) : null;
 
   const mainElement = (
@@ -199,32 +217,34 @@ export function ViewerLayout({
       {hostChrome && hasData && !shouldShowSidebar ? (
         <div className="shrink-0 border-t border-border/50">{hostChrome}</div>
       ) : null}
-      {showPlaybackBar && hasData && <PlaybackBar />}
+      {showPlaybackBar && (hasData || opening) && <PlaybackBar />}
     </div>
   );
 
   return (
-    <div
-      ref={layoutRef}
-      className={cn(
-        '@container/viewer flex flex-col h-full w-full min-h-0 overflow-hidden',
-        className,
-      )}
-      data-testid="lerobot-viewer-layout"
-      data-layout={stacked ? 'stacked' : 'split'}
-    >
-      {/*
-       * Below 640px of container width the episode sidebar stacks under the
-       * player so the video, timeline and transport keep the full width. The
-       * keyed children are reordered (not remounted), so DOM and focus order
-       * always match the visual order.
-       */}
-      <div className={cn('flex flex-1 min-h-0 overflow-hidden', stacked && 'flex-col')}>
-        {stacked ? [mainElement, sidebarElement] : [sidebarElement, mainElement]}
-      </div>
+    <CameraScheduleProvider>
+      <div
+        ref={layoutRef}
+        className={cn(
+          '@container/viewer flex flex-col h-full w-full min-h-0 overflow-hidden',
+          className,
+        )}
+        data-testid="lerobot-viewer-layout"
+        data-layout={stacked ? 'stacked' : 'split'}
+      >
+        {/*
+         * Below 640px of container width the episode sidebar stacks under the
+         * player so the video, timeline and transport keep the full width. The
+         * keyed children are reordered (not remounted), so DOM and focus order
+         * always match the visual order.
+         */}
+        <div className={cn('flex flex-1 min-h-0 overflow-hidden', stacked && 'flex-col')}>
+          {stacked ? [mainElement, sidebarElement] : [sidebarElement, mainElement]}
+        </div>
 
-      {hasData && segmentsActive ? <LazySegmentDialogs /> : null}
-      {showToaster ? <Toaster /> : null}
-    </div>
+        {hasData && segmentsActive ? <LazySegmentDialogs /> : null}
+        {showToaster ? <Toaster /> : null}
+      </div>
+    </CameraScheduleProvider>
   );
 }

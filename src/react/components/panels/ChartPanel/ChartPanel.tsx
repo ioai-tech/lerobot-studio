@@ -10,6 +10,7 @@ import { Button } from '@/ui';
 import { PanelRight } from 'lucide-react';
 import { PanelEmptyState } from '../Common/PanelState';
 import { ChartJointFilterDropdown } from './ChartJointFilterDropdown';
+import { ChartLineStyleKey } from './ChartLineStyleKey';
 import { buildFeatureFilterTree, getVisibleJointNamesFromSelected } from '@/core';
 import { applyGroupSelection, episodeTimeDomain } from '@/core';
 import { getChartSeriesKind, getDefaultChartFeatureKeys } from '@/core';
@@ -356,6 +357,13 @@ const ChartPanelContent: React.FC<ChartPanelProps> = ({ params }) => {
             <PanelRight className="h-3 w-3 shrink-0" />
             <span className="max-w-[100px] truncate">{t('chart.split.open')}</span>
           </Button>
+          {/* With both kinds drawn, say what the line styles mean (W3-04). */}
+          {hasAction && hasState ? (
+            <>
+              <ChartLineStyleKey kind="action" />
+              <ChartLineStyleKey kind="state" />
+            </>
+          ) : null}
         </div>
       </div>
 

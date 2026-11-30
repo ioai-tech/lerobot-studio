@@ -65,4 +65,16 @@ describe('chart line-style key', () => {
     expect(key('en', 'action')).toContain('stroke-dasharray');
     expect(key('en', 'state')).not.toContain('stroke-dasharray');
   });
+  it('without a toggle it is a key only: the line and the word, no checkbox (the main chart, W3-04)', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(
+        I18nProvider,
+        { forcedLanguage: 'en' },
+        React.createElement(ChartLineStyleKey, { kind: 'action' }),
+      ),
+    );
+    expect(html).toContain('>Action<');
+    expect(html).toContain('stroke-dasharray');
+    expect(html).not.toContain('checkbox');
+  });
 });

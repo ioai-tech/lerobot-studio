@@ -466,6 +466,7 @@ export interface LeRobotViewerProps {
     annotation?: LeRobotAnnotationProps;
     auxiliarySeries?: AuxiliarySeries[];
     cameraLabels?: Record<string, string>;
+    cameraPosters?: Record<string, string>;
     className?: string;
     dataSource: string | DataSource;
     enableKeyboardShortcuts?: boolean;

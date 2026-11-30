@@ -358,6 +358,7 @@ Every message an embedded viewer can show can be replaced, not only segment copy
 
 - **`Segment.taskHint`** is display text for a segment whose `task` is `null` (for example the task in another language, while a person writes it in theirs). It is shown muted in the segment list and the details, in place of the inherited-task copy, and as the task input's placeholder. **`SegmentSubtask.labelHint`** does the same for an empty subtask `label` on the subtask track and in the rename dialog; an empty label with a hint is valid, and an export counts its frames as unlabeled. A hint is never a value: no change the viewer emits carries it, and it is never exported.
 - **`cameraLabels`** names cameras by feature key, for example `{ 'observation.images.head_left': t('cameras.headLeft') }`. Panel titles, the regions screen readers announce for the panels, and messages that name a camera use it, and new labels rename the shown panels without laying them out again. A camera without a label keeps the last part of its key (`head_left`). With a label, the key stays in the panel title's tooltip and in the camera's technical details.
+- **`cameraPosters`** gives each camera a still by feature key (an image URL the browser can load, for example a signed poster frame of the opened episode). The camera shows it at once, with a small loading mark, and swaps in its own first frame when that is decoded; a camera that fails or cannot decode its codec shows its notice instead.
 
 ### Selection and deep links
 
@@ -492,31 +493,32 @@ const LeRobotViewer = dynamic(
 
 Common props include:
 
-| Prop                       | Use                                                                                    |
-| -------------------------- | -------------------------------------------------------------------------------------- |
-| `dataSource`               | Remote archive URL, remote file manifest, or a custom `DataSource`                     |
-| `theme`                    | `light`, `dark`, or `system`                                                           |
-| `language`                 | `en`, `zh`, or `ja` (`zh` and `ja` load on demand, before the first render)            |
-| `showSidebar`              | Show or hide the episode sidebar                                                       |
-| `showPlaybackBar`          | Show or hide playback controls                                                         |
-| `enableKeyboardShortcuts`  | Enable or disable viewer shortcuts                                                     |
-| `keyboardScope`            | Which keys pressed outside the viewer it takes; see [Keyboard](#keyboard)              |
-| `onFatalError`             | Receive a loading error and render your own error state                                |
-| `onExport`                 | Respond when a user clicks your export button                                          |
-| `auxiliarySeries`          | Extra time series to plot; see [Plot extra time series](#plot-extra-time-series)       |
-| `onAuxiliarySeriesWarning` | Receive auxiliary-series warnings                                                      |
-| `annotation`               | Host-controlled segments: `value`, `onChange`, `saveState`                             |
-| `readOnly`                 | Show segments and review without any edit control                                      |
-| `fields`                   | Values a person sets on each segment (`select`, `tags`, `text`)                        |
-| `messages`                 | Replace any built-in copy by key                                                       |
-| `markers`                  | Ranges on the time axis by severity; see [Markers](#markers-and-read-only-suggestions) |
-| `markerLanes`              | Named marker rows; `navigable` rows step with `Shift+.` / `Shift+,` and buttons        |
-| `cameraLabels`             | Camera names by feature key; see [Hints and camera names](#hints-and-camera-names)     |
-| `overlaySegments`          | Read-only segments in a band above the segment track                                   |
-| `extensions`               | Host toolbar items and notices; see [Toolbar and notices](#toolbar-and-notices)        |
-| `initialSelection`         | Open at an episode, segment and time, once                                             |
-| `onSelectionChange`        | Follow episode, segment and time; see [Selection](#selection-and-deep-links)           |
-| `themeTokens`              | Host colours, radius and font on the viewer root                                       |
+| Prop                       | Use                                                                                                    |
+| -------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `dataSource`               | Remote archive URL, remote file manifest, or a custom `DataSource`                                     |
+| `theme`                    | `light`, `dark`, or `system`                                                                           |
+| `language`                 | `en`, `zh`, or `ja` (`zh` and `ja` load on demand, before the first render)                            |
+| `showSidebar`              | Show or hide the episode sidebar                                                                       |
+| `showPlaybackBar`          | Show or hide playback controls                                                                         |
+| `enableKeyboardShortcuts`  | Enable or disable viewer shortcuts                                                                     |
+| `keyboardScope`            | Which keys pressed outside the viewer it takes; see [Keyboard](#keyboard)                              |
+| `onFatalError`             | Receive a loading error and render your own error state                                                |
+| `onExport`                 | Respond when a user clicks your export button                                                          |
+| `auxiliarySeries`          | Extra time series to plot; see [Plot extra time series](#plot-extra-time-series)                       |
+| `onAuxiliarySeriesWarning` | Receive auxiliary-series warnings                                                                      |
+| `annotation`               | Host-controlled segments: `value`, `onChange`, `saveState`                                             |
+| `readOnly`                 | Show segments and review without any edit control                                                      |
+| `fields`                   | Values a person sets on each segment (`select`, `tags`, `text`)                                        |
+| `messages`                 | Replace any built-in copy by key                                                                       |
+| `markers`                  | Ranges on the time axis by severity; see [Markers](#markers-and-read-only-suggestions)                 |
+| `markerLanes`              | Named marker rows; `navigable` rows step with `Shift+.` / `Shift+,` and buttons                        |
+| `cameraLabels`             | Camera names by feature key; see [Hints and camera names](#hints-and-camera-names)                     |
+| `cameraPosters`            | A still per camera, shown until its first frame; see [Hints and camera names](#hints-and-camera-names) |
+| `overlaySegments`          | Read-only segments in a band above the segment track                                                   |
+| `extensions`               | Host toolbar items and notices; see [Toolbar and notices](#toolbar-and-notices)                        |
+| `initialSelection`         | Open at an episode, segment and time, once                                                             |
+| `onSelectionChange`        | Follow episode, segment and time; see [Selection](#selection-and-deep-links)                           |
+| `themeTokens`              | Host colours, radius and font on the viewer root                                                       |
 
 `onExport` is a callback only. It does not include the standalone app's export engine.
 
@@ -545,6 +547,7 @@ For segments, review and change ops, see [API — Segments and review](./api.md#
 - Give the viewer's parent an explicit height.
 - The viewer's root is a labelled `region` landmark (never `main`), so it can sit inside your page's own `main`.
 - Each camera's declared codec (`video.codec` under `info.features[key].info`, or under `video_info` as LeRobot v2.1 and older Hub datasets write it) is checked before loading. If the browser cannot decode it, the camera shows a notice naming the codec instead of a broken player.
+- Cameras start in order, so on a slow link the timeline and the first camera come first: no camera reads before the episode's timeline is in; then the first camera of the layout loads (in the dataset's feature order) while the other chart columns and the `auxiliarySeries` load; every other camera starts once that camera shows its first frame (or fails, or after 4 s) and the charts are in. Play starts every camera at once. Serve the files over HTTP/2 where you can: over HTTP/1.1 a browser opens at most six connections to one host, and cameras that play hold them.
 - For a remote archive, check CORS and HTTP Range headers.
 - In Next.js, keep the viewer in a Client Component with `ssr: false`. It needs no `next.config` entry for the package: `next build` (Turbopack or webpack) emits the workers and the WASM, also under a `basePath`.
 - For a page or worker Content Security Policy, see [Workers, WebAssembly and Content Security Policy](#workers-webassembly-and-content-security-policy).
