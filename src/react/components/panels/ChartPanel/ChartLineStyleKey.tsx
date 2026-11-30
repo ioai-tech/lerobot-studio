@@ -3,14 +3,15 @@ import { useTranslation } from 'react-i18next';
 
 interface ChartLineStyleKeyProps {
   kind: 'action' | 'state';
-  visible: boolean;
-  onVisibleChange: (visible: boolean) => void;
+  visible?: boolean;
+  /** Omitted: a key only (what the line style means), with no toggle. */
+  onVisibleChange?: (visible: boolean) => void;
 }
 
 /** Toolbar key: dashed line = action, solid line = state. Shows the full word, never an abbreviation. */
 export const ChartLineStyleKey: React.FC<ChartLineStyleKeyProps> = ({
   kind,
-  visible,
+  visible = true,
   onVisibleChange,
 }) => {
   const { t } = useTranslation();
@@ -22,6 +23,34 @@ export const ChartLineStyleKey: React.FC<ChartLineStyleKeyProps> = ({
       ? 'text-foreground/60'
       : 'text-foreground/40'
     : 'text-muted-foreground/30';
+
+  const line = (
+    <svg width="18" height="6" viewBox="0 0 18 6" className="overflow-visible shrink-0" aria-hidden>
+      <line
+        x1="0"
+        y1="3"
+        x2="18"
+        y2="3"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeDasharray={isAction ? '3 3' : undefined}
+        className={lineTone}
+      />
+    </svg>
+  );
+  const word = isAction ? t('chart.series.action') : t('chart.series.state');
+
+  if (!onVisibleChange) {
+    return (
+      <div
+        data-chart-key={kind}
+        className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[10px] font-medium text-muted-foreground tracking-tight px-1.5 py-0.5"
+      >
+        {line}
+        <span>{word}</span>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -45,21 +74,8 @@ export const ChartLineStyleKey: React.FC<ChartLineStyleKeyProps> = ({
         title={toggleTitle}
         onClick={(e) => e.stopPropagation()}
       />
-      <svg width="18" height="6" viewBox="0 0 18 6" className="overflow-visible shrink-0">
-        <line
-          x1="0"
-          y1="3"
-          x2="18"
-          y2="3"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeDasharray={isAction ? '3 3' : undefined}
-          className={lineTone}
-        />
-      </svg>
-      <span className={visible ? '' : 'opacity-30'}>
-        {isAction ? t('chart.series.action') : t('chart.series.state')}
-      </span>
+      {line}
+      <span className={visible ? '' : 'opacity-30'}>{word}</span>
     </div>
   );
 };

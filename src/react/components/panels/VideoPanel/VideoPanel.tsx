@@ -1,8 +1,9 @@
-import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
+import React, { useEffect, useId, useRef, useState, useCallback, useMemo } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
   useCameraName,
+  useCameraPoster,
   useLeRobotData,
   useLeRobotPlayback,
   useLeRobotSelection,
@@ -11,7 +12,8 @@ import { buildMediaDebugMetadata } from '@/core';
 import { checkVideoCodecSupport } from '../../../../platform/services/videoCodecSupport';
 import { CameraFollower } from '../../../services/CameraFollower';
 import { cameraPreload } from '../../../services/cameraPreload';
-import { getFeatureDisplayType, getFirstVisualFeatureName } from '@/core';
+import { useCameraSchedule } from '../../../contexts/CameraScheduleContext';
+import { getFeatureDisplayType, getFirstVisualFeatureName, getVideoFeatureNames } from '@/core';
 import { ImagePanel } from '../ImagePanel/ImagePanel';
 import { MediaDebugOverlay } from '../Common/MediaDebugOverlay';
 
@@ -53,6 +55,25 @@ const VideoPanelContent: React.FC<VideoPanelProps> = ({ params }) => {
   const { selectedEpisodeIndex } = useLeRobotSelection();
   const featureKey = params?.featureKey || 'observation.images.up';
   const fps = info?.fps ?? 30;
+  /**
+   * When this camera may start reading its file (`CameraSchedule`): after the
+   * episode's timeline, the lead camera first, the others after its first
+   * frame. Outside a viewer layout there is no schedule and it loads at once.
+   */
+  const schedule = useCameraSchedule();
+  const scheduleKey = `${featureKey}#${useId()}`;
+  const cameraOrder = useMemo(() => {
+    const index = getVideoFeatureNames(info).indexOf(featureKey);
+    return index < 0 ? Number.MAX_SAFE_INTEGER : index;
+  }, [info, featureKey]);
+  useEffect(
+    () => schedule?.register(scheduleKey, cameraOrder),
+    [schedule, scheduleKey, cameraOrder],
+  );
+  const markDone = useCallback(() => schedule?.markDone(scheduleKey), [schedule, scheduleKey]);
+  /** The host's still of this camera, shown until the camera paints its own first frame. */
+  const poster = useCameraPoster(featureKey);
+  const [painted, setPainted] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const [hasVideo, setHasVideo] = useState(false);
@@ -234,8 +255,10 @@ const VideoPanelContent: React.FC<VideoPanelProps> = ({ params }) => {
       // A URL that loaded is good: a later failure (a later expiry) may retry again.
       if (sourceRef.current) sourceRef.current.retried = false;
       setHasVideo(true);
+      setPainted(true);
       setLoadError(null);
       setIsInitialLoading(false);
+      markDone();
       if (!video.seeking) releaseHoldWhenPainted();
     };
     // A held frame gives way once the new URL shows the clock's frame.
@@ -254,6 +277,7 @@ const VideoPanelContent: React.FC<VideoPanelProps> = ({ params }) => {
       setHasVideo(false);
       setIsInitialLoading(false);
       setLoadError(t('sidebar.errorLoading'));
+      markDone();
     };
     video.addEventListener('loadedmetadata', onLoadedMetadata);
     video.addEventListener('loadeddata', onLoadedData);
@@ -284,7 +308,7 @@ const VideoPanelContent: React.FC<VideoPanelProps> = ({ params }) => {
       video.removeEventListener('loadeddata', onLoadedData);
       video.removeEventListener('error', onError);
     };
-  }, [swapSource, releaseHold, releaseHoldWhenPainted, setLoadError, t]);
+  }, [swapSource, releaseHold, releaseHoldWhenPainted, setLoadError, markDone, t]);
 
   // A camera that goes away (unmount, a rebuilt layout) stops loading at once:
   // a detached element would otherwise keep reading its file, holding the
@@ -312,6 +336,7 @@ const VideoPanelContent: React.FC<VideoPanelProps> = ({ params }) => {
         rangeRef.current = null;
         setCurrentVideoPath('');
         setTimelineRange(null);
+        markDone();
         return;
       }
       const episode: EpisodeVideo = {
@@ -329,6 +354,7 @@ const VideoPanelContent: React.FC<VideoPanelProps> = ({ params }) => {
         setUnsupportedCodec(support.codec);
         setHasVideo(false);
         setIsInitialLoading(false);
+        markDone();
         return;
       }
       setUnsupportedCodec(null);
@@ -343,6 +369,14 @@ const VideoPanelContent: React.FC<VideoPanelProps> = ({ params }) => {
         if (!sameFile) rangeRef.current = null;
         if (!sourceRef.current) setIsInitialLoading(true);
         setLoadError(null);
+        // A new file waits for its turn; a swap or a retry of the shown file does not.
+        if (schedule && !sameFile && !swapped && !failedRef.current) {
+          const go = await schedule.whenMayLoad(
+            scheduleKey,
+            () => token !== requestTokenRef.current,
+          );
+          if (!go || token !== requestTokenRef.current) return;
+        }
         try {
           const url = await dataLoader.getFileUrl(episode.path);
           if (token !== requestTokenRef.current) return;
@@ -352,8 +386,12 @@ const VideoPanelContent: React.FC<VideoPanelProps> = ({ params }) => {
           console.error('Failed to load video:', error);
           setLoadError(t('sidebar.errorLoading'));
           setIsInitialLoading(false);
+          markDone();
           return;
         }
+      } else if (video.readyState >= 2) {
+        // The shown file holds this episode too (one shared file): nothing to wait for.
+        markDone();
       }
       rangeRef.current = { start: episode.start, end: episode.end };
       setTimelineRange({
@@ -365,7 +403,19 @@ const VideoPanelContent: React.FC<VideoPanelProps> = ({ params }) => {
     };
     void run();
     // `loadAttempt`: the episode is loaded again after its load failed.
-  }, [selectedEpisodeIndex, info, dataLoader, featureKey, setSource, setLoadError, t, loadAttempt]);
+  }, [
+    selectedEpisodeIndex,
+    info,
+    dataLoader,
+    featureKey,
+    setSource,
+    setLoadError,
+    t,
+    loadAttempt,
+    schedule,
+    scheduleKey,
+    markDone,
+  ]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -424,6 +474,8 @@ const VideoPanelContent: React.FC<VideoPanelProps> = ({ params }) => {
 
   // With a host label, the technical details keep the feature key.
   const { name: cameraName, key: hiddenKey } = useCameraName(featureKey);
+  // The host's still stands in until the camera's own first frame (never over a named failure).
+  const posterShown = !hasVideo && !!poster && !painted && !unsupportedCodec && !loadError;
 
   return (
     <div className="group relative flex h-full w-full items-center justify-center overflow-hidden bg-black">
@@ -456,7 +508,25 @@ const VideoPanelContent: React.FC<VideoPanelProps> = ({ params }) => {
         disableRemotePlayback
       />
 
-      {!hasVideo && (
+      {posterShown ? (
+        <>
+          <img
+            src={poster}
+            alt=""
+            aria-hidden
+            data-testid="video-poster"
+            decoding="async"
+            className="pointer-events-none absolute inset-0 h-full w-full object-contain"
+          />
+          <div
+            role="status"
+            aria-live="polite"
+            aria-label={t('panels.video.placeholder')}
+            className="absolute right-2 bottom-2 h-4 w-4 border-2 border-primary border-t-transparent rounded-full animate-spin motion-reduce:animate-none"
+          />
+        </>
+      ) : null}
+      {!hasVideo && !posterShown && (
         <div className="absolute inset-0 flex items-center justify-center text-center text-muted-foreground">
           <div>
             {unsupportedCodec ? (

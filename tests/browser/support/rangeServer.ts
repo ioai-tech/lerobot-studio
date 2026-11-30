@@ -31,6 +31,8 @@ export interface RangeServerInfo {
 }
 
 export interface RangeServerStats {
+  /** Epoch ms that `start` and `end` count from. */
+  epochMs: number;
   open: number;
   maxOpen: number;
   requests: Array<{
@@ -114,7 +116,7 @@ export default async function setup(project: TestProject) {
   }
   const size = fs.statSync(file).size;
   const started = Date.now();
-  const stats: RangeServerStats = { open: 0, maxOpen: 0, requests: [] };
+  const stats: RangeServerStats = { epochMs: started, open: 0, maxOpen: 0, requests: [] };
   const cors = {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Headers': 'Range',
