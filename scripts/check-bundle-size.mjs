@@ -70,8 +70,16 @@ if (!Number.isFinite(scale) || scale <= 0 || scale > 1) {
 //   to 2.24 MiB / 644.0 KiB. Ceiling 1,186,000 / 332,000 -> 1,264,500 / 355,200.
 // - Library lazy Dockview 585.9 KiB / 137.8 KiB (main 583.8 / 136.8): within
 //   its ceiling, unchanged.
+//
+// 2026-12-01 review (camera load order, EmbodiFlow VS-06): library entry
+// 461,227 / 142,728 (28 bytes over its gzip ceiling): the viewer layout's
+// camera schedule (CameraSchedule and its provider, which read the episode,
+// chart and auxiliary-series state), the cameraPosters context and the
+// reserved sidebar column while a dataset opens. They run in the layout, which
+// the entry holds, before any lazy panel loads. Ceiling 462,400 / 142,700 ->
+// 476,000 / 147,000 (~3%).
 const budgets = {
-  libEntry: { raw: 462_400, gzip: 142_700 },
+  libEntry: { raw: 476_000, gzip: 147_000 },
   libCss: { raw: 360_000, gzip: 107_000 },
   webInitialJs: { raw: 2_465_000, gzip: 699_000 },
   webInitialCss: { raw: 199_000, gzip: 24_700 },
