@@ -24,9 +24,15 @@ interface AuxiliarySeriesContextValue {
   auxiliaryGroups: ChartGroupData[];
   /** Nearest sample of every applicable series at `time` (seconds). */
   samplesAt: (time: number) => AuxiliarySample[];
+  /** Every series of the selected episode is read (or failed): the cameras may take the link. */
+  settled: boolean;
 }
 
-const EMPTY: AuxiliarySeriesContextValue = { auxiliaryGroups: [], samplesAt: () => [] };
+const EMPTY: AuxiliarySeriesContextValue = {
+  auxiliaryGroups: [],
+  samplesAt: () => [],
+  settled: true,
+};
 const AuxiliarySeriesContext = createContext<AuxiliarySeriesContextValue>(EMPTY);
 
 // eslint-disable-next-line react-refresh/only-export-components -- the hook belongs with its provider
@@ -215,7 +221,11 @@ export function AuxiliarySeriesProvider({
             })),
           };
         });
-    return { auxiliaryGroups, samplesAt };
+    const settled = applicable.every((item) => {
+      const entry = entries.get(item.id);
+      return entry !== undefined && entry.key === dataKey(item) && entry.state !== 'loading';
+    });
+    return { auxiliaryGroups, samplesAt, settled };
   }, [applicable, entries]);
 
   return (

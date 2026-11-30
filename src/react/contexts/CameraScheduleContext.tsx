@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { CameraSchedule } from '../services/cameraSchedule';
+import { useAuxiliarySeries } from './AuxiliarySeriesContext';
 import { useLeRobotData, useLeRobotPlayback, useLeRobotSelection } from './LeRobotContext';
 
 /** The viewer's camera schedule; null outside a viewer layout (a camera then loads at once). */
@@ -19,11 +20,12 @@ export function CameraScheduleProvider({ children }: { children: React.ReactNode
   const { isLoading, loadAttempt } = useLeRobotData();
   const { selectedEpisodeIndex } = useLeRobotSelection();
   const { currentFrames, pendingChartColumns, isPlaying } = useLeRobotPlayback();
+  const { settled: auxiliarySettled } = useAuxiliarySeries();
   const timelineReady = currentFrames.length > 0 || !isLoading;
   const state = {
     generation: `${selectedEpisodeIndex ?? '-'}:${loadAttempt}`,
     timelineReady,
-    chartsSettled: timelineReady && pendingChartColumns.length === 0,
+    chartsSettled: timelineReady && pendingChartColumns.length === 0 && auxiliarySettled,
     playing: isPlaying,
   };
   schedule.apply(state);

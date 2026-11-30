@@ -97,6 +97,17 @@ describe('CameraSchedule', () => {
     expect(schedule.mayLoad('left')).toBe(true);
   });
 
+  it('a slow chart series holds the other cameras only until the grace time', () => {
+    const { schedule, set } = viewer(['front', 'left']);
+    set({ timelineReady: true });
+    expect(schedule.mayLoad('front')).toBe(true);
+    schedule.markDone('front');
+    // The lead shows its frame; the auxiliary series are still reading.
+    expect(schedule.mayLoad('left')).toBe(false);
+    vi.advanceTimersByTime(LEAD_GRACE_MS);
+    expect(schedule.mayLoad('left')).toBe(true);
+  });
+
   it('a closed lead hands the lead to the next camera', () => {
     const schedule = new CameraSchedule();
     schedule.apply({ ...opening, timelineReady: true });

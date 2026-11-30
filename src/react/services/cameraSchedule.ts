@@ -14,15 +14,15 @@
  * 2. the lead camera (the first camera of the layout, in feature order), while
  *    the remaining chart columns and the auxiliary series load;
  * 3. every other camera, once the lead shows its first frame (or cannot) and
- *    the charts are in.
+ *    the charts — the dataset's columns and the auxiliary series — are in.
  *
- * Playing releases every camera at once. A lead that neither shows a frame
- * nor fails within `LEAD_GRACE_MS` releases the others anyway, so one stalled
- * file never keeps the rest dark. A camera that already shows its file for
- * the new episode (one shared file) is done at once.
+ * Playing releases every camera at once. `LEAD_GRACE_MS` after the lead
+ * starts, the others start whatever is still loading, so one stalled file or
+ * a very large series never keeps the rest dark. A camera that already shows
+ * its file for the new episode (one shared file) is done at once.
  */
 
-/** How long the other cameras wait for the lead's first frame before they start anyway. */
+/** How long after the lead starts the other cameras start anyway. */
 export const LEAD_GRACE_MS = 4000;
 
 export interface CameraScheduleState {
@@ -30,7 +30,7 @@ export interface CameraScheduleState {
   generation: string;
   /** The episode's timeline is loaded (or its load ended). */
   timelineReady: boolean;
-  /** Every chart column of the episode is loaded (or the load ended). */
+  /** Every chart column and auxiliary series of the episode is loaded (or its load ended). */
   chartsSettled: boolean;
   playing: boolean;
 }
@@ -95,7 +95,6 @@ export class CameraSchedule {
     const camera = this.cameras.get(key);
     if (!camera || camera.done) return;
     camera.done = true;
-    if (key === this.lead) this.clearGrace();
     this.emit();
   }
 
@@ -140,9 +139,10 @@ export class CameraSchedule {
       this.startGrace();
       return true;
     }
+    if (this.graceOver || camera.done) return true;
     if (!this.state.chartsSettled) return false;
     const leadCamera = lead ? this.cameras.get(lead) : undefined;
-    return !leadCamera || leadCamera.done || this.graceOver || camera.done;
+    return !leadCamera || leadCamera.done;
   }
 
   private pickLead(): string | null {
