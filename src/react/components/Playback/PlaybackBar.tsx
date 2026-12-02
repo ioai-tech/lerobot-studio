@@ -1,4 +1,12 @@
-import React, { useMemo, useRef, useEffect, useCallback, useState } from 'react';
+import React, {
+  memo,
+  useMemo,
+  useRef,
+  useEffect,
+  useLayoutEffect,
+  useCallback,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   useLeRobotData,
@@ -12,28 +20,136 @@ import { EpisodeTrimControls } from './EpisodeTrimControls';
 import { SegmentTrack } from '../Segments/SegmentTrack';
 import { MarkerLanes } from '../Timeline/MarkerLane';
 import { OverlayBand } from '../Timeline/OverlayBand';
-import { LazySegmentInspector } from '../Segments/lazySegments';
+import { LazySegmentActionBar, LazySegmentInspector } from '../Segments/lazySegments';
 import { LazyEditSubtaskDialog } from '../dialogs/lazyDialogs';
 import { useLoading } from '../../contexts/LoadingContext';
 import {
   episodeTimeDomain,
+  frameToInTime,
   overlaySegmentsOfEpisode,
   shouldPlayShownEpisode,
   subtaskLabelHint,
+  type FrameData,
 } from '@/core';
+import { formatTime } from './formatTime';
 import { PlaybackProgressSlider } from './PlaybackProgressSlider';
-import { Button } from '@/ui';
-import { Badge } from '@/ui';
-import { Separator } from '@/ui';
-import { Tooltip, TooltipTrigger, TooltipContent } from '@/ui';
-import { Play, Pause, ChevronLeft, ChevronRight, Repeat, Repeat1, Shuffle } from 'lucide-react';
+import { Button, Badge, Tooltip, TooltipTrigger, TooltipContent } from '@/ui';
+import {
+  Play,
+  Pause,
+  ChevronLeft,
+  ChevronRight,
+  ListVideo,
+  Repeat1,
+  Shuffle,
+  BookmarkCheck,
+  X,
+} from 'lucide-react';
+import { formatKeycap } from '../../hooks/formatShortcut';
 
 function frameTimeSeconds(timestamp: number | undefined, frameIndex: number, fps: number): number {
   if (typeof timestamp === 'number' && Number.isFinite(timestamp)) return timestamp;
   return frameIndex / Math.max(fps, 1);
 }
 
-export const PlaybackBar: React.FC = () => {
+/**
+ * Live tabular timecode & frame counter in the transport bar.
+ * Updates DOM textContent directly via `subscribeFrameIndex` (zero React re-renders at 60 fps).
+ * Dynamic `minWidth` prevents any horizontal layout jitter at 4-digit frames or 10+ minute durations.
+ */
+const PlaybackTimecode = memo(function PlaybackTimecode({
+  currentFrames,
+  fps,
+  totalFrames,
+  totalTime,
+  getFrameIndex,
+  subscribeFrameIndex,
+}: {
+  currentFrames: FrameData[];
+  fps: number;
+  totalFrames: number;
+  totalTime: number;
+  getFrameIndex: () => number;
+  subscribeFrameIndex: (callback: (frameIndex: number) => void) => () => void;
+}) {
+  const { t } = useTranslation();
+  const timeRef = useRef<HTMLSpanElement>(null);
+  const frameRef = useRef<HTMLSpanElement>(null);
+
+  const timeFor = useCallback(
+    (idx: number) => {
+      const ts = currentFrames[idx]?.timestamp;
+      return typeof ts === 'number' ? ts : idx / Math.max(fps, 1);
+    },
+    [currentFrames, fps],
+  );
+
+  // Sync after every commit so a parent re-render during playback never flashes stale frame 0.
+  useLayoutEffect(() => {
+    const live = totalFrames > 0 ? Math.min(getFrameIndex(), totalFrames - 1) : 0;
+    if (timeRef.current) timeRef.current.textContent = formatTime(timeFor(live));
+    if (frameRef.current) frameRef.current.textContent = String(live);
+  });
+
+  useEffect(() => {
+    const sync = (idx: number) => {
+      if (timeRef.current) timeRef.current.textContent = formatTime(timeFor(idx));
+      if (frameRef.current) frameRef.current.textContent = String(idx);
+    };
+    const start = totalFrames > 0 ? Math.min(getFrameIndex(), totalFrames - 1) : 0;
+    sync(start);
+    return subscribeFrameIndex(sync);
+  }, [getFrameIndex, subscribeFrameIndex, timeFor, totalFrames]);
+
+  const liveFrame = totalFrames > 0 ? Math.min(getFrameIndex(), totalFrames - 1) : 0;
+  const totalTimeText = formatTime(totalTime);
+  const timeMinWidth = `${Math.max(7, totalTimeText.length)}ch`;
+  const frameMinWidth = `${Math.max(4, String(totalFrames).length)}ch`;
+
+  return (
+    <div className="flex shrink-0 items-center gap-2 pl-1">
+      <div className="flex items-baseline gap-0.5 whitespace-nowrap" title={t('playback.progress')}>
+        <span
+          ref={timeRef}
+          className="inline-block font-mono text-xs font-semibold tabular-nums text-foreground"
+          style={{ minWidth: timeMinWidth }}
+        >
+          {formatTime(timeFor(liveFrame))}
+        </span>
+        <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+          / {totalTimeText}
+        </span>
+      </div>
+      <div
+        className="hidden items-baseline gap-0.5 whitespace-nowrap @min-[640px]/viewer:flex"
+        title={`${t('units.frame')} · ${fps} ${t('playback.meta.fps')}`}
+      >
+        <span
+          ref={frameRef}
+          data-testid="playback-frame"
+          className="inline-block text-right font-mono text-[11px] font-medium tabular-nums text-foreground/85"
+          style={{ minWidth: frameMinWidth }}
+        >
+          {liveFrame}
+        </span>
+        <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
+          / {totalFrames}
+        </span>
+      </div>
+    </div>
+  );
+});
+
+export interface PlaybackBarProps {
+  /**
+   * True when the sidebar hosts the segment details inspector.
+   * When false and segments are active, PlaybackBar renders a compact inline inspector fallback.
+   * @defaultValue true
+   */
+  hasSidebar?: boolean;
+}
+
+export const PlaybackBar: React.FC<PlaybackBarProps> = ({ hasSidebar = true }) => {
   const { t } = useTranslation();
   const {
     currentFrames,
@@ -92,7 +208,7 @@ export const PlaybackBar: React.FC = () => {
 
   const { tasks } = useLoading();
   const activeTask = tasks.find(
-    (t) => t.phase !== 'ready' && t.phase !== 'idle' && t.phase !== 'error',
+    (task) => task.phase !== 'ready' && task.phase !== 'idle' && task.phase !== 'error',
   );
 
   const totalFrames = currentFrames.length;
@@ -108,7 +224,6 @@ export const PlaybackBar: React.FC = () => {
     if (settledIdRef.current === currentId) return;
     settledIdRef.current = currentId;
     const resumeRequested = takeResumeAfterSelect();
-    // A deep link (or a carried selection) lands on its frame and applies its own play state.
     if (hasPendingSelection()) return;
     if (
       shouldPlayShownEpisode({
@@ -156,14 +271,15 @@ export const PlaybackBar: React.FC = () => {
     else setPlaybackMode('sequential');
   };
 
+  // Distinct icon for sequential order (`ListVideo`) so it never duplicates the segment-loop `Repeat` icon.
   const getModeIcon = () => {
     switch (playbackMode) {
       case 'loop':
-        return <Repeat1 className="h-4 w-4" />;
+        return <Repeat1 className="size-3.5" />;
       case 'shuffle':
-        return <Shuffle className="h-4 w-4" />;
+        return <Shuffle className="size-3.5" />;
       case 'sequential':
-        return <Repeat className="h-4 w-4" />;
+        return <ListVideo className="size-3.5" />;
     }
   };
 
@@ -221,7 +337,24 @@ export const PlaybackBar: React.FC = () => {
     setPlaying(false);
   }, [subtaskDialogOpen, setPlaying]);
 
-  /** The subtask being renamed (not a new range). */
+  const endSubtaskFromBanner = () => {
+    const start = segments.subtaskStart;
+    if (start == null) return;
+    setPlaying(false);
+    if (beginPendingRange(start, getFrameIndex())) {
+      segments.setSubtaskStart(null);
+      segments.clearNotice();
+      setSubtaskDialogOpen(true);
+    } else {
+      segments.showNotice('segments.notice.subtaskInvalid', undefined, 'error');
+    }
+  };
+
+  const cancelSubtaskFromBanner = () => {
+    segments.setSubtaskStart(null);
+    segments.clearNotice();
+  };
+
   const renamedSubtask =
     !pendingRange && renameIndex != null ? currentSegments[renameIndex] : undefined;
   const dialogStartFrame =
@@ -233,63 +366,201 @@ export const PlaybackBar: React.FC = () => {
     (renameIndex != null ? currentSegments[renameIndex]?.endFrame : 0) ??
     0;
 
-  // Render placeholder if no data and not loading
   if (totalFrames === 0 && !isLoading && !activeTask) {
     return (
-      <div className="h-16 border-t bg-background/50 px-6 flex items-center justify-center text-muted-foreground italic text-sm">
+      <div className="flex h-12 items-center justify-center border-t bg-background/60 px-6 text-xs italic text-muted-foreground">
         {t('playback.noData')}
       </div>
     );
   }
 
-  // Render skeleton if loading
   if (isLoading || activeTask) {
     return (
       <div
-        className="h-16 border-t bg-background text-foreground px-4 flex items-center gap-4 animate-pulse motion-reduce:animate-none pointer-events-none opacity-60"
+        className="flex flex-col gap-2 border-t bg-background px-3 py-2 text-foreground opacity-60 pointer-events-none animate-pulse motion-reduce:animate-none"
         role="status"
         aria-live="polite"
         aria-label={activeTask?.message || t('common.loading')}
       >
-        <div className="flex items-center gap-1">
-          <div className="h-8 w-8 rounded bg-muted" />
-          <div className="h-8 w-12 rounded bg-muted" />
-          <div className="h-8 w-8 rounded bg-muted" />
-          <div className="h-9 w-9 rounded-full bg-muted" />
-          <div className="h-8 w-8 rounded bg-muted" />
-        </div>
-        <Separator orientation="vertical" className="h-8 mx-2 bg-border" />
-        <div className="flex-1 flex flex-col justify-center gap-2">
-          <div className="flex justify-between">
-            <div className="h-3 w-24 bg-muted rounded" />
-            <div className="h-3 w-16 bg-muted rounded" />
-          </div>
-          <div className="h-1.5 w-full bg-muted rounded-full" />
-        </div>
-        <Separator orientation="vertical" className="h-8 mx-2 bg-border" />
-        <div className="flex items-center gap-4">
-          <div className="h-8 w-12 bg-muted rounded" />
-          <div className="h-8 w-16 bg-muted rounded" />
+        <div className="h-2 w-full rounded-full bg-muted" />
+        <div className="flex h-8 items-center gap-2">
+          <div className="h-7 w-7 rounded bg-muted" />
+          <div className="h-7 w-9 rounded bg-muted" />
+          <div className="h-7 w-7 rounded bg-muted" />
+          <div className="h-8 w-8 rounded-full bg-muted" />
+          <div className="h-7 w-7 rounded bg-muted" />
+          <div className="ml-2 h-4 w-28 rounded bg-muted" />
         </div>
       </div>
     );
   }
 
+  const markingSubtask = showSegments && segments.canEditSubtasks && segments.subtaskStart != null;
+
   return (
-    <div className="shrink-0 border-t bg-background text-foreground">
+    <div className="shrink-0 border-t border-border bg-background/95 text-foreground select-none">
+      {/* Contextual active subtask marking strip: never shifts or overflows the bottom action row */}
+      {markingSubtask && segments.subtaskStart != null ? (
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 border-b border-primary/25 bg-primary/10 px-3 py-1 text-xs"
+          data-testid="lerobot-subtask-banner"
+        >
+          <div className="flex min-w-0 items-center gap-1.5 text-foreground">
+            <BookmarkCheck className="size-3.5 shrink-0 text-primary" aria-hidden />
+            <span className="truncate font-medium">
+              {t('segments.actions.subtaskStart')}{' '}
+              <span className="font-mono tabular-nums">
+                {frameToInTime(segments.subtaskStart, fps)}
+              </span>
+            </span>
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <Button
+              type="button"
+              size="xs"
+              variant="default"
+              className="h-6 gap-1 px-2 text-[11px]"
+              onClick={endSubtaskFromBanner}
+            >
+              <span>{t('segments.actions.subtaskEnd')}</span>
+              <kbd className="rounded bg-background/85 px-1 font-mono text-[10px] text-foreground">
+                {formatKeycap('Shift+]')}
+              </kbd>
+            </Button>
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              className="h-6 w-6 px-0 has-[>svg]:px-0 text-muted-foreground hover:text-foreground"
+              aria-label={t('common.cancel', 'Cancel')}
+              onClick={cancelSubtaskFromBanner}
+            >
+              <X className="size-3.5" />
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Tier 1: Full-width multi-track timeline strip */}
+      <div className="px-3 pt-2 pb-1 @max-[640px]/viewer:px-2">
+        {trimSuggestion ? (
+          <div className="mb-1.5 flex min-w-0 flex-wrap items-center gap-2">
+            <p className="text-xs text-primary">{t('batchTrim.previewNotice')}</p>
+            <Button size="sm" type="button" onClick={() => returnFromTrimPreview()}>
+              {t('batchTrim.return')}
+            </Button>
+            <Button size="sm" type="button" variant="ghost" onClick={() => cancelTrimPreview()}>
+              {t('common.cancel')}
+            </Button>
+          </div>
+        ) : null}
+        {trimming && selectedEpisodeIndex != null && suggestion ? (
+          <EpisodeTrimControls
+            range={suggestion.range}
+            totalFrames={totalFrames}
+            fps={fps}
+            disabled={isLoading || !!activeTask || subtaskDialogOpen}
+            getFrameIndex={getFrameIndex}
+            onPause={() => {
+              userPausedRef.current = true;
+              setPlaying(false);
+            }}
+            onChange={(range) =>
+              setTrimSuggestion({
+                ...suggestion,
+                range: range ?? { startFrame: 0, endFrame: totalFrames - 1 },
+              })
+            }
+            preview
+          />
+        ) : null}
+        <PlaybackProgressSlider
+          hideHeader
+          trimRange={trimRange}
+          currentFrames={currentFrames}
+          fps={fps}
+          totalFrames={totalFrames}
+          totalTime={totalTime}
+          initialFrameIndex={currentFrameIndex}
+          isDisabled={isLoading || !!activeTask || subtaskDialogOpen}
+          setFrameIndex={setFrameIndex}
+          getFrameIndex={getFrameIndex}
+          subscribeFrameIndex={subscribeFrameIndex}
+          aboveTrack={
+            <>
+              {!trimming ? (
+                <OverlayBand
+                  segments={overlaySegments}
+                  totalFrames={totalFrames}
+                  fps={fps}
+                  onSeek={setFrameIndex}
+                />
+              ) : null}
+              {showSegments ? (
+                <SegmentTrack
+                  segments={segments.episodeSegments}
+                  totalFrames={totalFrames}
+                  fps={fps}
+                  selectedId={segments.selectedSegmentId}
+                  editable={segments.canEdit}
+                  segmentReview={segments.segmentReview}
+                  onSelect={segments.selectSegment}
+                  onCommitRange={segments.setRange}
+                />
+              ) : null}
+            </>
+          }
+          besideTrack={<MarkerLanes totalFrames={totalFrames} fps={fps} onSeek={setFrameIndex} />}
+          segments={currentSegments}
+          pendingRange={annotationEnabled ? pendingRange : null}
+          subtaskStartFrame={showSegments ? segments.subtaskStart : null}
+          showEmptySubtaskTrack={pauseToLabel}
+          editRanges={annotationEnabled && !subtaskDialogOpen}
+          knownLabels={knownLabels}
+          onReplaceSegments={(next) => {
+            replaceEpisodeSegments(next);
+          }}
+          onDeleteSegment={removeSegment}
+          onFillGap={
+            annotationEnabled
+              ? (startFrame, endFrame) => {
+                  setRenameIndex(null);
+                  userPausedRef.current = true;
+                  setPlaying(false);
+                  if (beginPendingRange(startFrame, endFrame)) {
+                    setSubtaskDialogOpen(true);
+                  }
+                }
+              : undefined
+          }
+          onRenameSegment={
+            annotationEnabled
+              ? (index) => {
+                  cancelPending();
+                  setRenameIndex(index);
+                  userPausedRef.current = true;
+                  setPlaying(false);
+                  setSubtaskDialogOpen(true);
+                }
+              : undefined
+          }
+        />
+      </div>
+
+      {/* Tier 2: Unified single-row transport + quick-action toolbar */}
       <div
-        className="min-h-16 px-4 py-2 flex items-center gap-4 @max-[640px]/viewer:flex-wrap @max-[640px]/viewer:gap-x-2 @max-[640px]/viewer:gap-y-1 @max-[640px]/viewer:px-2"
+        className="flex min-h-10 flex-nowrap items-center gap-1.5 px-3 pb-1.5 @max-[640px]/viewer:flex-wrap @max-[640px]/viewer:gap-y-1 @max-[640px]/viewer:px-2"
         data-testid="lerobot-playback-bar"
       >
-        {/* Left: Navigation Controls */}
-        <div className="flex items-center gap-1 @max-[640px]/viewer:order-2 @max-[640px]/viewer:w-full @max-[640px]/viewer:justify-center">
+        {/* Left: Playback transport + tabular timecode */}
+        <div className="flex shrink-0 items-center gap-0.5">
           <Tooltip>
             <TooltipTrigger
               render={
                 <Button
                   variant="ghost"
                   size="icon"
-                  className={`h-8 w-8 ${playbackMode !== 'sequential' ? 'text-primary' : 'text-muted-foreground'} hover:text-foreground`}
+                  className={`h-7 w-7 ${playbackMode !== 'sequential' ? 'bg-primary/10 text-primary' : 'text-muted-foreground'} hover:text-foreground`}
                   onClick={nextMode}
                   disabled={isLoading}
                   aria-label={t('playback.mode.toggle')}
@@ -298,7 +569,7 @@ export const PlaybackBar: React.FC = () => {
             >
               {getModeIcon()}
             </TooltipTrigger>
-            <TooltipContent>{getModeLabel()}</TooltipContent>
+            <TooltipContent side="top">{getModeLabel()}</TooltipContent>
           </Tooltip>
 
           <Tooltip>
@@ -306,17 +577,17 @@ export const PlaybackBar: React.FC = () => {
               render={
                 <Button
                   variant="ghost"
-                  size="sm"
-                  className="h-8 px-2 font-mono text-xs"
+                  size="xs"
+                  className="h-7 min-w-9 px-1.5 font-mono text-[11px] font-medium tabular-nums text-muted-foreground hover:text-foreground"
                   onClick={nextSpeed}
                   disabled={isLoading || totalFrames === 0}
-                  aria-label={t('playback.speed')}
+                  aria-label={`${t('playback.speed')}: ${playbackSpeed}x`}
                 />
               }
             >
               {playbackSpeed}x
             </TooltipTrigger>
-            <TooltipContent>{t('playback.speed')}</TooltipContent>
+            <TooltipContent side="top">{t('playback.speed')}</TooltipContent>
           </Tooltip>
 
           <Tooltip>
@@ -325,16 +596,21 @@ export const PlaybackBar: React.FC = () => {
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="h-8 w-8"
+                  className="h-7 w-7 text-muted-foreground hover:text-foreground"
                   onClick={() => setFrameIndex(Math.max(0, getFrameIndex() - 1))}
                   disabled={isLoading || subtaskDialogOpen}
                   aria-label={t('panels.keyboardShortcuts.prevFrame.action')}
                 />
               }
             >
-              <ChevronLeft className="h-4 w-4" />
+              <ChevronLeft className="size-4" />
             </TooltipTrigger>
-            <TooltipContent>{t('panels.keyboardShortcuts.prevFrame.action')}</TooltipContent>
+            <TooltipContent side="top" className="flex items-center">
+              <span>{t('panels.keyboardShortcuts.prevFrame.action')}</span>
+              <kbd className="ml-2 inline-flex h-4 min-w-4 items-center justify-center rounded border border-border/50 bg-background/15 px-1 font-mono text-[10px] leading-none">
+                ←
+              </kbd>
+            </TooltipContent>
           </Tooltip>
 
           <Tooltip>
@@ -343,7 +619,7 @@ export const PlaybackBar: React.FC = () => {
                 <Button
                   variant="default"
                   size="icon"
-                  className="h-9 w-9 rounded-full transition-all"
+                  className="mx-0.5 h-8 w-8 rounded-full shadow-xs transition-transform active:scale-95"
                   onClick={handlePlayPauseClick}
                   disabled={isLoading || totalFrames === 0 || subtaskDialogOpen}
                   aria-label={t('panels.keyboardShortcuts.playPause.action')}
@@ -351,15 +627,20 @@ export const PlaybackBar: React.FC = () => {
               }
             >
               {isPlaying ? (
-                <Pause className="h-4 w-4" />
+                <Pause className="size-3.5" />
               ) : (
-                <Play className="h-4 w-4 fill-current" />
+                <Play className="size-3.5 fill-current" />
               )}
             </TooltipTrigger>
-            <TooltipContent>
-              {pauseToLabel && isPlaying
-                ? t('subtask.pauseToLabel', 'Pause to label')
-                : t('panels.keyboardShortcuts.playPause.action')}
+            <TooltipContent side="top" className="flex items-center">
+              <span>
+                {pauseToLabel && isPlaying
+                  ? t('subtask.pauseToLabel', 'Pause to label')
+                  : t('panels.keyboardShortcuts.playPause.action')}
+              </span>
+              <kbd className="ml-2 inline-flex h-4 items-center justify-center rounded border border-border/50 bg-background/15 px-1 font-mono text-[10px] leading-none">
+                Space
+              </kbd>
             </TooltipContent>
           </Tooltip>
 
@@ -369,192 +650,103 @@ export const PlaybackBar: React.FC = () => {
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="h-8 w-8"
+                  className="h-7 w-7 text-muted-foreground hover:text-foreground"
                   onClick={() => setFrameIndex(Math.min(totalFrames - 1, getFrameIndex() + 1))}
                   disabled={isLoading || subtaskDialogOpen}
                   aria-label={t('panels.keyboardShortcuts.nextFrame.action')}
                 />
               }
             >
-              <ChevronRight className="h-4 w-4" />
+              <ChevronRight className="size-4" />
             </TooltipTrigger>
-            <TooltipContent>{t('panels.keyboardShortcuts.nextFrame.action')}</TooltipContent>
+            <TooltipContent side="top" className="flex items-center">
+              <span>{t('panels.keyboardShortcuts.nextFrame.action')}</span>
+              <kbd className="ml-2 inline-flex h-4 min-w-4 items-center justify-center rounded border border-border/50 bg-background/15 px-1 font-mono text-[10px] leading-none">
+                →
+              </kbd>
+            </TooltipContent>
           </Tooltip>
         </div>
 
-        <Separator
-          orientation="vertical"
-          className="h-8 mx-2 bg-border @max-[640px]/viewer:hidden"
+        <PlaybackTimecode
+          currentFrames={currentFrames}
+          fps={fps}
+          totalFrames={totalFrames}
+          totalTime={totalTime}
+          getFrameIndex={getFrameIndex}
+          subscribeFrameIndex={subscribeFrameIndex}
         />
 
-        <div className="min-w-0 flex-1 @max-[640px]/viewer:order-1 @max-[640px]/viewer:basis-full">
-          {trimSuggestion ? (
-            <div className="flex min-w-0 flex-wrap items-center gap-2 px-2">
-              <p className="text-xs text-primary">{t('batchTrim.previewNotice')}</p>
-              <Button size="sm" type="button" onClick={() => returnFromTrimPreview()}>
-                {t('batchTrim.return')}
-              </Button>
-              <Button size="sm" type="button" variant="ghost" onClick={() => cancelTrimPreview()}>
-                {t('common.cancel')}
-              </Button>
-            </div>
-          ) : null}
-          {trimming && selectedEpisodeIndex != null && suggestion ? (
-            <EpisodeTrimControls
-              range={suggestion.range}
-              totalFrames={totalFrames}
-              fps={fps}
-              disabled={isLoading || !!activeTask || subtaskDialogOpen}
-              getFrameIndex={getFrameIndex}
-              onPause={() => {
-                userPausedRef.current = true;
-                setPlaying(false);
-              }}
-              onChange={(range) =>
-                setTrimSuggestion({
-                  ...suggestion,
-                  range: range ?? { startFrame: 0, endFrame: totalFrames - 1 },
-                })
-              }
-              preview
+        {/* Center/Right: Single-row Quick Annotation Action Bar (when segments active) */}
+        {showSegments ? (
+          <>
+            <span
+              className="mx-1 h-4 w-px shrink-0 bg-border/80 @max-[640px]/viewer:hidden"
+              aria-hidden
             />
-          ) : null}
-          <PlaybackProgressSlider
-            trimRange={trimRange}
-            currentFrames={currentFrames}
-            fps={fps}
-            totalFrames={totalFrames}
-            totalTime={totalTime}
-            initialFrameIndex={currentFrameIndex}
-            isDisabled={isLoading || !!activeTask || subtaskDialogOpen}
-            setFrameIndex={setFrameIndex}
-            getFrameIndex={getFrameIndex}
-            subscribeFrameIndex={subscribeFrameIndex}
-            aboveTrack={
-              <>
-                {!trimming ? (
-                  <OverlayBand
-                    segments={overlaySegments}
-                    totalFrames={totalFrames}
-                    fps={fps}
-                    onSeek={setFrameIndex}
-                  />
-                ) : null}
-                {showSegments ? (
-                  <SegmentTrack
-                    segments={segments.episodeSegments}
-                    totalFrames={totalFrames}
-                    selectedId={segments.selectedSegmentId}
-                    editable={segments.canEdit}
-                    onSelect={segments.selectSegment}
-                    onCommitRange={segments.setRange}
-                    segmentReview={segments.segmentReview}
-                  />
-                ) : null}
-              </>
-            }
-            besideTrack={<MarkerLanes totalFrames={totalFrames} fps={fps} onSeek={setFrameIndex} />}
-            segments={currentSegments}
-            pendingRange={annotationEnabled ? pendingRange : null}
-            editRanges={annotationEnabled && !subtaskDialogOpen}
-            knownLabels={knownLabels}
-            onReplaceSegments={(next) => {
-              replaceEpisodeSegments(next);
-            }}
-            onDeleteSegment={removeSegment}
-            onFillGap={
-              annotationEnabled
-                ? (startFrame, endFrame) => {
-                    setRenameIndex(null);
-                    userPausedRef.current = true;
-                    setPlaying(false);
-                    if (beginPendingRange(startFrame, endFrame)) {
-                      setSubtaskDialogOpen(true);
-                    }
-                  }
-                : undefined
-            }
-            onRenameSegment={
-              annotationEnabled
-                ? (index) => {
-                    cancelPending();
-                    setRenameIndex(index);
-                    userPausedRef.current = true;
-                    setPlaying(false);
-                    setSubtaskDialogOpen(true);
-                  }
-                : undefined
-            }
-          />
-        </div>
-
-        <Separator
-          orientation="vertical"
-          className="h-8 mx-2 bg-border @max-[640px]/viewer:hidden"
-        />
-
-        {/* Right: Meta Info */}
-        <div className="flex items-center gap-4 pr-2 @max-[640px]/viewer:hidden">
-          <div className="flex flex-col items-end">
-            <span className="text-[9px] font-bold text-muted-foreground/60 uppercase tracking-wider">
-              {t('playback.meta.fps')}
-            </span>
-            <Badge variant="secondary" className="text-[10px] h-4.5 px-1 py-0 font-mono">
-              {fps}
+            <LazySegmentActionBar />
+          </>
+        ) : (
+          <div className="ml-auto hidden shrink-0 items-center gap-2 @min-[640px]/viewer:flex">
+            <Badge
+              variant="secondary"
+              className="h-5 px-1.5 py-0 font-mono text-[10px] font-medium tabular-nums text-muted-foreground"
+              title={t('playback.meta.fps')}
+            >
+              {fps} fps
             </Badge>
+            {info?.codebase_version ? (
+              <span
+                className="font-mono text-[10px] text-muted-foreground/80"
+                title={t('playback.meta.version')}
+              >
+                {info.codebase_version}
+              </span>
+            ) : null}
           </div>
-          <div className="flex flex-col items-end min-w-[60px]">
-            <span className="text-[9px] font-bold text-muted-foreground/60 uppercase tracking-wider">
-              {t('playback.meta.version')}
-            </span>
-            <span className="text-[10px] font-mono text-foreground/80">
-              {info?.codebase_version || 'N/A'}
-            </span>
-          </div>
-        </div>
-        <LazyEditSubtaskDialog
-          open={subtaskDialogOpen}
-          onOpenChange={(open) => {
-            setSubtaskDialogOpen(open);
-            if (!open) {
-              cancelPending();
-              setRenameIndex(null);
-            }
-          }}
-          startFrame={dialogStartFrame}
-          endFrame={dialogEndFrame}
-          startSeconds={frameTimeSeconds(
-            currentFrames[dialogStartFrame]?.timestamp,
-            dialogStartFrame,
-            fps,
-          )}
-          endSeconds={frameTimeSeconds(
-            currentFrames[dialogEndFrame]?.timestamp,
-            dialogEndFrame,
-            fps,
-          )}
-          initialLabel={
-            pendingRange
-              ? ''
-              : ((renameIndex != null ? currentSegments[renameIndex]?.label : '') ?? '')
-          }
-          labelHint={renamedSubtask ? (subtaskLabelHint(renamedSubtask) ?? undefined) : undefined}
-          knownLabels={knownLabels}
-          onSave={(label) => {
-            if (renameIndex != null && !pendingRange) {
-              updateSegment(renameIndex, { ...currentSegments[renameIndex], label });
-              setRenameIndex(null);
-              return;
-            }
-            commitPending(label, { startFrame: dialogStartFrame, endFrame: dialogEndFrame });
-          }}
-        />
+        )}
       </div>
-      {showSegments ? (
-        <div className="px-4 pb-2 @max-[640px]/viewer:px-2">
-          <LazySegmentInspector />
+
+      {/* Bounded fallback inspector when a host hides the sidebar (`showSidebar={false}`) */}
+      {showSegments && !hasSidebar ? (
+        <div className="max-h-44 overflow-y-auto border-t border-border/60 bg-muted/20 px-3 py-2">
+          <LazySegmentInspector layout="inline" />
         </div>
       ) : null}
+
+      <LazyEditSubtaskDialog
+        open={subtaskDialogOpen}
+        onOpenChange={(open) => {
+          setSubtaskDialogOpen(open);
+          if (!open) {
+            cancelPending();
+            setRenameIndex(null);
+          }
+        }}
+        startFrame={dialogStartFrame}
+        endFrame={dialogEndFrame}
+        startSeconds={frameTimeSeconds(
+          currentFrames[dialogStartFrame]?.timestamp,
+          dialogStartFrame,
+          fps,
+        )}
+        endSeconds={frameTimeSeconds(currentFrames[dialogEndFrame]?.timestamp, dialogEndFrame, fps)}
+        initialLabel={
+          pendingRange
+            ? ''
+            : ((renameIndex != null ? currentSegments[renameIndex]?.label : '') ?? '')
+        }
+        labelHint={renamedSubtask ? (subtaskLabelHint(renamedSubtask) ?? undefined) : undefined}
+        knownLabels={knownLabels}
+        onSave={(label) => {
+          if (renameIndex != null && !pendingRange) {
+            updateSegment(renameIndex, { ...currentSegments[renameIndex], label });
+            setRenameIndex(null);
+            return;
+          }
+          commitPending(label, { startFrame: dialogStartFrame, endFrame: dialogEndFrame });
+        }}
+      />
     </div>
   );
 };

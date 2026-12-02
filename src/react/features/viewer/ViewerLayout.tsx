@@ -249,7 +249,7 @@ export function ViewerLayout({
       {hostChrome && hasData && !shouldShowSidebar ? (
         <div className="shrink-0 border-t border-border/50">{hostChrome}</div>
       ) : null}
-      {showPlaybackBar && hasData && <PlaybackBar />}
+      {showPlaybackBar && hasData && <PlaybackBar hasSidebar={shouldShowSidebar} />}
     </div>
   );
 

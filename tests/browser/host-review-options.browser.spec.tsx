@@ -35,7 +35,9 @@ const buttonNamed = (host: HTMLElement, name: string) =>
 const reviewButtons = (host: HTMLElement) =>
   Array.from(
     host.querySelectorAll<HTMLButtonElement>('[data-testid="lerobot-segment-actions"] button'),
-  ).filter((button) => /^(Confirm|Confirm all) \(/.test(button.title));
+  ).filter(
+    (button) => button.dataset.action === 'confirm' || button.dataset.action === 'confirmAll',
+  );
 const rowLabels = (host: HTMLElement) =>
   Array.from(host.querySelectorAll('[data-testid="lerobot-segment-list"] [data-segment-id]')).map(
     (row) => row.getAttribute('aria-label'),
@@ -77,8 +79,8 @@ describe('browser: host review options', () => {
     root.render(<Host log={log} initial={twoToReview()} />);
     await waitForSegments(host);
     await expect
-      .poll(() => reviewButtons(host).map((button) => button.title))
-      .toEqual(['Confirm all (Shift+A)', 'Confirm (A)']);
+      .poll(() => reviewButtons(host).map((button) => button.getAttribute('aria-label')))
+      .toEqual(['Confirm all', 'Confirm']);
     expect(filterNames(host)).toEqual(['All', 'To review']);
     expect(host.querySelector('[data-testid="lerobot-segment-progress"]')).not.toBeNull();
     expect(rowLabels(host)[0]).toMatch(/^Segment 1, .*, To review$/);
@@ -300,8 +302,8 @@ describe('browser: stacked layout at phone width (W6-11)', () => {
   async function open(stackedLayout?: 'fit' | 'scroll') {
     await page.viewport(375, 812);
     const host = document.createElement('div');
-    // A phone page: the viewer under a 112 px header.
-    host.style.cssText = 'width:375px;height:700px';
+    // A phone page: the viewer under a header + mobile browser bar.
+    host.style.cssText = 'width:375px;height:600px';
     document.body.append(host);
     const root = createRoot(host);
     root.render(

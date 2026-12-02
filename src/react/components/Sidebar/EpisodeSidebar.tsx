@@ -7,7 +7,7 @@ import {
   useLeRobotSubtask,
   useLeRobotUi,
 } from '../../contexts/LeRobotContext';
-import { LazySegmentList } from '../Segments/lazySegments';
+import { LazySegmentInspector, LazySegmentList } from '../Segments/lazySegments';
 import { episodeNumber, type EpisodeMetadata } from '@/core';
 import { LazyEditTaskDialog } from '../dialogs/lazyDialogs';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/ui';
@@ -228,6 +228,11 @@ export const EpisodeSidebar: React.FC = () => {
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <LazySegmentList episodeIndex={episodes[0].episode_index} />
         </div>
+        {segments.active ? (
+          <div className="flex max-h-1/2 shrink-0 flex-col overflow-hidden border-t border-border/70">
+            <LazySegmentInspector layout="sidebar" />
+          </div>
+        ) : null}
       </div>
     );
   }
@@ -318,6 +323,12 @@ export const EpisodeSidebar: React.FC = () => {
           }}
         />
       </div>
+
+      {segments.active ? (
+        <div className="flex max-h-1/2 shrink-0 flex-col overflow-hidden border-t border-border/70">
+          <LazySegmentInspector layout="sidebar" />
+        </div>
+      ) : null}
 
       {!mutationDisabled && batchTrimEpisodes && (
         <BatchTrimDialog episodes={batchTrimEpisodes} onClose={() => setBatchTrimEpisodes(null)} />

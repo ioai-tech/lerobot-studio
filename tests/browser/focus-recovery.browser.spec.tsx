@@ -46,7 +46,7 @@ describe('focus stays in the viewer when the focused control goes away (s10 F-01
     host.querySelector('[data-testid="lerobot-segment-inspector"]')?.textContent ?? '';
   const inspectorButton = (label: string) =>
     host.querySelector<HTMLButtonElement>(
-      `[data-testid="lerobot-segment-inspector"] button[title^="${label} ("]`,
+      `[data-testid="lerobot-segment-actions"] button[aria-label="${label}"]`,
     )!;
   const focusInViewer = () => viewerRoot(host).contains(document.activeElement);
   const three = () => ({

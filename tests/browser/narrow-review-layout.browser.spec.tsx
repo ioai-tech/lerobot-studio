@@ -108,35 +108,35 @@ it('F-07: at 1024 × 768 with an episode selected the cameras, chart and one-row
       );
     await expect.poll(() => cameras().length, { timeout: 30_000 }).toBe(4);
     const inspector = host.querySelector<HTMLElement>('[data-testid="lerobot-segment-inspector"]')!;
+    const actions = host.querySelector<HTMLElement>('[data-testid="lerobot-segment-actions"]')!;
+    const playbackBar = host.querySelector<HTMLElement>('[data-testid="lerobot-playback-bar"]')!;
     await new Promise((resolve) => setTimeout(resolve, 300));
 
-    // The action bar is one row: every control on the same line.
-    // The row that holds Previous / Next (its own test id since F-07).
-    const actions = inspector.querySelector('button[title^="Next ("]')!.parentElement!;
-
+    // The quick-action bar is strictly one row: every control on the same line.
     const controls = Array.from(actions.querySelectorAll<HTMLElement>('button')).filter(
       (button) => button.offsetParent !== null,
     );
-    expect(controls.length).toBeGreaterThanOrEqual(8);
+    expect(controls.length).toBeGreaterThanOrEqual(7);
     const tops = new Set(controls.map((button) => Math.round(box(button)!.top / 4)));
     expect(tops.size, 'action rows').toBe(1);
-    // The details stay short, so the panels keep their room.
-    expect(box(inspector)!.height).toBeLessThan(180);
+    // The bottom playback + quick-action bar stays sleek so panels keep generous room.
+    expect(box(playbackBar)!.height).toBeLessThan(56);
+    // The inspector sits cleanly inside the sidebar.
+    expect(inspector.dataset.layout).toBe('sidebar');
 
     // Each camera keeps a usable frame and the chart shows a plot, not just its header.
     await expect
       .poll(() => Math.min(...cameras().map((group) => box(group)!.height)), { timeout: 10_000 })
-      .toBeGreaterThanOrEqual(140);
-    for (const group of cameras()) expect(box(group)!.width).toBeGreaterThanOrEqual(170);
+      .toBeGreaterThanOrEqual(180);
+    for (const group of cameras()) expect(box(group)!.width).toBeGreaterThanOrEqual(168);
     const chart = Array.from(host.querySelectorAll('.dv-groupview')).find((group) =>
       group.textContent?.includes('All Series'),
     );
-    expect(box(chart)?.height ?? 0, 'chart panel').toBeGreaterThanOrEqual(150);
-    expect(inspector.hasAttribute('data-compact')).toBe(true);
+    expect(box(chart)?.height ?? 0, 'chart panel').toBeGreaterThanOrEqual(160);
 
     // What folded into More is still there, each action with its key.
     await userEvent.click(page.getByRole('button', { name: 'More actions' }));
-    for (const name of ['Set in', 'Set out', 'Edge −1 frame', 'Next uncovered', 'Undo', 'Keys']) {
+    for (const name of ['Set in', 'Set out', 'Edge −1 frame', 'Next uncovered']) {
       await expect.element(page.getByRole('menuitem', { name: new RegExp(name) })).toBeVisible();
     }
     await userEvent.click(page.getByRole('menuitem', { name: /Set out/ }));
@@ -148,7 +148,7 @@ it('F-07: at 1024 × 768 with an episode selected the cameras, chart and one-row
   }
 });
 
-it('F-07: at 1440 × 900 the details keep every action with its label and key', async () => {
+it('F-07: at 1440 × 900 the bottom quick-action bar keeps primary actions inline on one row', async () => {
   await page.viewport(1440, 900);
   const host = document.createElement('div');
   host.style.cssText = 'width:1372px;height:844px';
@@ -159,10 +159,17 @@ it('F-07: at 1440 × 900 the details keep every action with its label and key', 
     root.render(<Host log={log} initial={{ episodes: { 0: { segments: [seg('a', 0, 1)] } } }} />);
     await waitForSegments(host);
     await selectWithKeys(host, 1);
-    const inspector = host.querySelector<HTMLElement>('[data-testid="lerobot-segment-inspector"]')!;
-    expect(inspector.hasAttribute('data-compact')).toBe(false);
+    const actions = host.querySelector<HTMLElement>('[data-testid="lerobot-segment-actions"]')!;
+    const controls = Array.from(actions.querySelectorAll<HTMLElement>('button')).filter(
+      (button) => button.offsetParent !== null,
+    );
+    const tops = new Set(
+      controls.map((button) => Math.round(button.getBoundingClientRect().top / 4)),
+    );
+    expect(tops.size, 'action rows at 1440').toBe(1);
     await expect.element(page.getByRole('button', { name: /Set in/ })).toBeVisible();
-    expect(page.getByRole('button', { name: 'More actions' }).elements()).toHaveLength(0);
+    await expect.element(page.getByRole('button', { name: /Set out/ })).toBeVisible();
+    await expect.element(page.getByRole('button', { name: 'More actions' })).toBeVisible();
   } finally {
     root.unmount();
     host.remove();

@@ -1,8 +1,14 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { frameAtFraction, frameRangeStyle, type Segment } from '@/core';
+import {
+  frameAtFraction,
+  frameRangeStyle,
+  frameToInTime,
+  frameToOutTime,
+  type Segment,
+} from '@/core';
 import { cn } from '@/ui';
-import { REVIEW_TEXT, TRACK_LOOK, shownReviewDisplay } from './reviewDisplay';
+import { REVIEW_TEXT, shownReviewDisplay, TRACK_LOOK } from './reviewDisplay';
 
 type Range = { startFrame: number; endFrame: number };
 
@@ -15,13 +21,14 @@ function frameFromClientX(clientX: number, track: HTMLElement, totalFrames: numb
 export interface SegmentTrackProps {
   segments: Segment[];
   totalFrames: number;
+  fps?: number;
   selectedId: string | null;
   editable: boolean;
+  /** False hides per-segment review state on the track (excluded still shows). @defaultValue true */
+  segmentReview?: boolean;
   onSelect: (id: string) => void;
   /** Called once when an edge drag ends (one change per gesture). */
   onCommitRange: (id: string, range: Range) => void;
-  /** Show each segment's review state. @defaultValue true */
-  segmentReview?: boolean;
 }
 
 /**
@@ -32,11 +39,12 @@ export interface SegmentTrackProps {
 export const SegmentTrack: React.FC<SegmentTrackProps> = ({
   segments,
   totalFrames,
+  fps = 30,
   selectedId,
   editable,
+  segmentReview = true,
   onSelect,
   onCommitRange,
-  segmentReview = true,
 }) => {
   const { t } = useTranslation();
   const trackRef = useRef<HTMLDivElement>(null);
@@ -100,7 +108,7 @@ export const SegmentTrack: React.FC<SegmentTrackProps> = ({
   return (
     <div
       ref={trackRef}
-      className="relative h-5 w-full rounded-md bg-muted/50"
+      className="relative h-6 w-full rounded-md bg-muted/50 ring-1 ring-inset ring-border/50"
       role="list"
       aria-label={t('segments.track')}
       data-focus-group=""
@@ -113,43 +121,76 @@ export const SegmentTrack: React.FC<SegmentTrackProps> = ({
         const display = shownReviewDisplay(segment, segmentReview);
         const label = t('segments.trackSegment', { n: index + 1 });
         const reviewText = display ? t(REVIEW_TEXT[display]) : null;
+        const timeRange = `${frameToInTime(range.startFrame, fps)}–${frameToOutTime(range.endFrame, fps)}`;
+        const taskLabel = segment.task ?? segment.taskHint ?? null;
+        const tooltipParts = [label, timeRange, taskLabel, reviewText].filter(Boolean);
         return (
-          <div key={segment.id} role="listitem" className="absolute inset-y-0" style={position}>
+          <div
+            key={segment.id}
+            role="listitem"
+            className="group absolute inset-y-0.5"
+            style={position}
+          >
             <button
               type="button"
               className={cn(
-                'h-full w-full min-w-1 overflow-hidden rounded-sm border px-1 text-left text-[10px] leading-4 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                // Without a review state, a segment has the plain (confirmed) look.
-                TRACK_LOOK[display ?? 'confirmed'],
-                selected && 'ring-2 ring-primary ring-offset-1 ring-offset-background',
+                'flex h-full w-full min-w-1 items-center gap-1 overflow-hidden rounded-sm border text-left text-[10px] leading-4 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                editable && !segment.readOnly ? 'px-2.5' : 'px-1.5',
+                display
+                  ? TRACK_LOOK[display]
+                  : selected
+                    ? 'border-primary bg-primary/25 text-foreground'
+                    : 'border-primary/40 bg-primary/15 text-foreground hover:bg-primary/20',
+                selected && 'ring-2 ring-primary shadow-xs',
                 segment.status?.severity === 'fail' && 'border-destructive',
               )}
               aria-label={reviewText ? `${label}, ${reviewText}` : label}
               aria-pressed={selected}
               data-focus-item=""
               data-review={display ?? undefined}
-              title={reviewText ? `${label} · ${reviewText}` : label}
+              title={tooltipParts.join(' · ')}
               onClick={(event) => {
                 event.stopPropagation();
                 onSelect(segment.id);
               }}
             >
-              <span className="pointer-events-none block truncate">#{index + 1}</span>
+              <span className="pointer-events-none shrink-0 font-mono font-semibold tabular-nums">
+                #{index + 1}
+              </span>
+              {taskLabel ? (
+                <span className="pointer-events-none truncate text-[10px] font-normal opacity-80">
+                  {taskLabel}
+                </span>
+              ) : null}
             </button>
             {editable && !segment.readOnly ? (
               <>
                 <span
                   role="presentation"
                   data-testid={`segment-handle-start-${index + 1}`}
-                  className="absolute inset-y-0 left-0 z-10 w-1.5 cursor-ew-resize rounded-l-sm bg-foreground/40 hover:bg-foreground/70"
+                  className={cn(
+                    'absolute inset-y-0 left-0 z-10 flex w-2 cursor-ew-resize items-center justify-center rounded-l-sm transition-opacity',
+                    selected
+                      ? 'bg-primary/80 opacity-100'
+                      : 'bg-foreground/40 opacity-0 group-hover:opacity-100 hover:bg-primary/80',
+                  )}
                   onPointerDown={(event) => startDrag(event, index, 'start')}
-                />
+                >
+                  <span className="h-2.5 w-0.5 rounded-full bg-background/90" />
+                </span>
                 <span
                   role="presentation"
                   data-testid={`segment-handle-end-${index + 1}`}
-                  className="absolute inset-y-0 right-0 z-10 w-1.5 cursor-ew-resize rounded-r-sm bg-foreground/40 hover:bg-foreground/70"
+                  className={cn(
+                    'absolute inset-y-0 right-0 z-10 flex w-2 cursor-ew-resize items-center justify-center rounded-r-sm transition-opacity',
+                    selected
+                      ? 'bg-primary/80 opacity-100'
+                      : 'bg-foreground/40 opacity-0 group-hover:opacity-100 hover:bg-primary/80',
+                  )}
                   onPointerDown={(event) => startDrag(event, index, 'end')}
-                />
+                >
+                  <span className="h-2.5 w-0.5 rounded-full bg-background/90" />
+                </span>
               </>
             ) : null}
           </div>
