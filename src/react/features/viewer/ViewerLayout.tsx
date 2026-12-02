@@ -154,8 +154,8 @@ export function ViewerLayout({
     <ResizableSidebar
       key="sidebar"
       orientation={stacked ? 'vertical' : 'horizontal'}
-      defaultWidth={264}
-      minWidth={210}
+      defaultWidth={256}
+      minWidth={200}
       maxWidth={600}
       handleLabel={t('sidebar.resizeHandle')}
       className="min-w-0 overflow-hidden"
