@@ -22,7 +22,6 @@ import {
   inTimeToFrame,
   outTimeToFrame,
   segmentNumber,
-  segmentReviewDisplay,
   segmentTaskHint,
   type AnnotationField,
   type Segment,
@@ -47,7 +46,7 @@ import { shortcutKeys, type SegmentShortcutId } from '../../hooks/segmentShortcu
 import { TimeField } from './TimeField';
 import { useNoticeText, useOriginText } from './annotationText';
 import { onRadioGroupKeyDown, radioTabIndex } from './radioGroup';
-import { BADGE_LOOK, REVIEW_TEXT } from './reviewDisplay';
+import { BADGE_LOOK, REVIEW_TEXT, shownReviewDisplay } from './reviewDisplay';
 
 function Kbd({ children }: { children: React.ReactNode }) {
   return (
@@ -544,7 +543,7 @@ export const SegmentInspector: React.FC = () => {
     }
   };
 
-  const display = segment ? segmentReviewDisplay(segment) : null;
+  const display = segment ? shownReviewDisplay(segment, segments.segmentReview) : null;
   const origin = segment ? originText(segment.origin) : null;
   const reviewLabel = display ? t(REVIEW_TEXT[display]) : '';
   const sectionRef = React.useRef<HTMLElement>(null);
@@ -665,11 +664,11 @@ export const SegmentInspector: React.FC = () => {
         <div className="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-1.5">
           <span className="flex items-center gap-1.5 self-center text-xs font-medium">
             <span className="font-mono">#{number}</span>
-            <span
-              className={cn('rounded px-1.5 py-0.5 text-[10px]', display && BADGE_LOOK[display])}
-            >
-              {reviewLabel}
-            </span>
+            {display ? (
+              <span className={cn('rounded px-1.5 py-0.5 text-[10px]', BADGE_LOOK[display])}>
+                {reviewLabel}
+              </span>
+            ) : null}
             {origin ? <span className="text-[10px] text-muted-foreground">{origin}</span> : null}
             {segment.status ? (
               <span
@@ -892,7 +891,7 @@ export const SegmentInspector: React.FC = () => {
             />
           </>
         )}
-        {segments.canEdit ? (
+        {segments.canEdit && segments.segmentReview ? (
           <span className="ml-auto flex shrink-0 items-center gap-1">
             <ActionButton
               shortcut="confirmAll"

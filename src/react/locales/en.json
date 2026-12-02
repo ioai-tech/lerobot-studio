@@ -935,7 +935,8 @@
     "confirmAll": {
       "title": "Confirm {count, plural, one {# segment} other {# segments}}?",
       "description": "Every segment to review in the current filter becomes confirmed. Confirming cannot be undone.",
-      "confirm": "Confirm {count, plural, one {# segment} other {# segments}}"
+      "confirm": "Confirm {count, plural, one {# segment} other {# segments}}",
+      "descriptionUndoable": "Every segment to review in the current filter becomes confirmed. Undo (Ctrl/⌘+Z) puts them back to review."
     },
     "save": {
       "idle": "",
@@ -973,7 +974,8 @@
       "subtaskNeedsSegment": "Add a segment first: subtasks belong to a segment.",
       "suggestionsApplied": "Added {count, plural, one {# suggested segment} other {# suggested segments}} to review.",
       "excludedNotConfirmed": "An excluded segment is not confirmed.",
-      "nextToReview": "Next to review: #{{n}}."
+      "nextToReview": "Next to review: #{{n}}.",
+      "confirmedUndoable": "Confirmed {count, plural, one {# segment} other {# segments}}."
     },
     "refusal": {
       "EPISODE_UNKNOWN": "This episode is not part of the dataset.",
@@ -1004,10 +1006,20 @@
       "frameStep10": "10 frames back / forward",
       "firstLast": "First / last frame"
     },
-    "narrowEditing": "Editing needs a wider window. Playback and the segment list still work."
+    "narrowEditing": "Editing needs a wider window. Playback and the segment list still work.",
+    "rowPlain": "Segment {{n}}, {{time}}"
   },
   "viewer": {
-    "regionLabel": "Dataset viewer"
+    "regionLabel": "Dataset viewer",
+    "announce": {
+      "panelOpened": "{{title}} opened",
+      "panelClosed": "{{title}} closed",
+      "groupMaximized": "{{title}} maximized",
+      "groupRestored": "{{title}} restored",
+      "groupFloated": "{{title}} floated",
+      "groupDocked": "{{title}} docked",
+      "groupPoppedOut": "{{title}} opened in a new window"
+    }
   },
   "markers": {
     "label": "Markers",
@@ -1026,7 +1038,8 @@
       "next": "Next in {{label}}",
       "previous": "Previous in {{label}}",
       "keys": "Previous / next in {{label}}"
-    }
+    },
+    "issueLabelCount": "{{label}} ×{{count}}"
   },
   "overlay": {
     "legend": "Suggestions (read-only)",

@@ -375,6 +375,8 @@ export function RecordingStudio({ view, url, navigate }: HostProps) {
 - 图表数据到达之前，图表面板显示与最终图表布局相同的占位，内容不会跳动。
 - 同一条时间轴：进度条、分段轨道、子任务轨道、标记、建议细条和图表都把同一帧放在宽度的同一比例处（共 `N` 帧时，第 `k` 帧从 `k / N` 开始；时间轴止于最后一帧的结束）。播放栏中的各行还共用同一左边缘。
 - 查看器宽度小于 768 px 时，可编辑的分段只显示一行“编辑需要更宽的窗口”，不显示编辑控件；播放、分段列表和导航快捷键照常可用。
+- 查看器宽度小于 640 px 时为堆叠布局：依次是面板、播放栏和 episode 列表。默认（`stackedLayout="fit"`）三者共享查看器的高度，因此在手机上较长的播放栏会让相机所剩无几。设置 `stackedLayout="scroll"` 后，面板高度等于第一个相机铺满宽度时的高度（按其宽高比，加上标题栏），其余面板在其中滚动，播放栏和 episode 列表按自身高度依次排在下方，整个查看器滚动；宿主无需再自行设置最小高度。
+- 面板的变化会以查看器的语言通知屏幕阅读器（`viewer.announce.*` 消息，例如“已打开原始消息”）。
 
 ## 自定义欢迎页
 
@@ -517,6 +519,8 @@ const LeRobotViewer = dynamic(
 | `initialSelection`         | 打开时定位到某个 episode、分段和时间（只应用一次）                         |
 | `onSelectionChange`        | 跟随 episode、分段和时间，见[选择](#selection-and-deep-links)              |
 | `themeTokens`              | 在查看器根元素上设置宿主的颜色、圆角和字体                                 |
+| `segmentReview`            | 设为 `false` 移除分段审核界面及其快捷键，见 [API](./api.zh-CN.md)          |
+| `stackedLayout`            | `fit`（默认）或 `scroll`：窄查看器如何分配高度，见[布局](#layout)          |
 
 `onExport` 只是回调，不包含独立应用中的导出引擎。
 

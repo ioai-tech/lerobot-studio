@@ -192,10 +192,12 @@ async function openConsumer(browser, url, { label, wasmPath }) {
 }
 
 function runtimeExportsFromApiReport(report) {
-  return Array.from(
+  // An overloaded function is listed once per signature; it is one runtime export.
+  const names = Array.from(
     report.matchAll(/^export (?:abstract )?(?:class|const|enum|function|namespace|var) ([\w$]+)/gm),
     (match) => match[1],
-  ).sort();
+  );
+  return [...new Set(names)].sort();
 }
 
 async function serve(directory, mountPath = '/') {

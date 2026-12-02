@@ -178,6 +178,19 @@ export function segmentIssueMarkers(
   );
 }
 
+/**
+ * Each label of `markers` once, in the order first seen, with how many of the
+ * markers carry it: a check with two spans on a segment is named once
+ * ("Hands visible ×2"), never twice.
+ */
+export function markerLabelCounts(
+  markers: readonly Pick<TimelineMarker, 'label'>[],
+): Array<{ label: string; count: number }> {
+  const counts = new Map<string, number>();
+  for (const marker of markers) counts.set(marker.label, (counts.get(marker.label) ?? 0) + 1);
+  return Array.from(counts, ([label, count]) => ({ label, count }));
+}
+
 /** Overlay segments of one episode, sorted and limited to valid ranges. */
 export function overlaySegmentsOfEpisode(
   groups: readonly OverlaySegmentGroup[] | undefined,

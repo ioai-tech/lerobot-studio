@@ -448,6 +448,7 @@ export const PlaybackBar: React.FC = () => {
                     editable={segments.canEdit}
                     onSelect={segments.selectSegment}
                     onCommitRange={segments.setRange}
+                    segmentReview={segments.segmentReview}
                   />
                 ) : null}
               </>

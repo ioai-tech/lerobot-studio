@@ -34,13 +34,15 @@ export interface SegmentShortcut {
   keys: string[];
   /** Changes data: only offered when editing is allowed. */
   edit: boolean;
+  /** Part of the segment review UI: absent with `segmentReview={false}`. */
+  review?: boolean;
 }
 
 type KeyLike = Pick<KeyboardEvent, 'key' | 'code' | 'shiftKey' | 'altKey' | 'ctrlKey' | 'metaKey'>;
 
 export const SEGMENT_SHORTCUTS: readonly SegmentShortcut[] = [
-  { id: 'confirm', keys: ['A'], edit: true },
-  { id: 'confirmAll', keys: ['Shift+A'], edit: true },
+  { id: 'confirm', keys: ['A'], edit: true, review: true },
+  { id: 'confirmAll', keys: ['Shift+A'], edit: true, review: true },
   { id: 'delete', keys: ['R', 'Delete'], edit: true },
   { id: 'split', keys: ['S'], edit: true },
   { id: 'merge', keys: ['M'], edit: true },

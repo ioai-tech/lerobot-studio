@@ -1,6 +1,7 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/ui';
+import { firstVisualAspectRatio, stackedCameraPanelHeight } from '@/core';
 import { ResizableSidebar } from '../../components/Sidebar/ResizableSidebar';
 import { PlaybackBar } from '../../components/Playback/PlaybackBar';
 import { Toaster } from '../../components/ui/toaster';
@@ -11,9 +12,11 @@ import { LoadFailureLine } from '../../components/Commons/LoadFailureLine';
 import { useBrowserOnline } from '../../hooks/useBrowserOnline';
 import {
   EDITING_MIN_WIDTH_PX,
+  useElementSize,
   useNarrowerThan,
   useStackedLayout,
 } from '../../hooks/useStackedLayout';
+import { StackedDockContext } from '../../contexts/StackedDockContext';
 import { LazySegmentDialogs } from '../../components/Segments/lazySegments';
 import { lazyChunk } from '../../components/Commons/lazyChunk';
 
@@ -69,7 +72,17 @@ export type ViewerLayoutProps = {
   /** When true, show Toaster inside the layout. */
   showToaster?: boolean;
   onRetry?: () => void;
+  /**
+   * Stacked (narrow) viewer: `fit` shares the box's height; `scroll` gives the
+   * panels the first camera's full-width height and scrolls. @defaultValue 'fit'
+   */
+  stackedLayout?: 'fit' | 'scroll';
 };
+
+/** Initial share of the viewer's height for the stacked episode list (as `ResizableSidebar`). */
+const STACKED_LIST_SHARE = 0.38;
+/** The stacked episode list is at least this tall when the viewer scrolls. */
+const SCROLL_STACKED_LIST_MIN_PX = 240;
 
 /**
  * Shared viewer shell: optional sidebar + dockview panels + playback bar.
@@ -86,6 +99,7 @@ export function ViewerLayout({
   hostChrome,
   showToaster = true,
   onRetry,
+  stackedLayout = 'fit',
 }: ViewerLayoutProps) {
   const { t } = useTranslation();
   const { episodes, info, clearError, error, failedEpisode, retryEpisode } = useLeRobotData();
@@ -97,6 +111,22 @@ export function ViewerLayout({
   const narrow = useNarrowerThan(layoutRef, EDITING_MIN_WIDTH_PX);
   const { setNarrow, active: segmentsActive } = useLeRobotSegments();
   useEffect(() => setNarrow(narrow), [narrow, setNarrow]);
+  const layoutBox = useElementSize(layoutRef);
+  /**
+   * `stackedLayout="scroll"` on a stacked viewer showing a dataset: the panels
+   * are as tall as the first camera at the full width (plus its title), the
+   * playback bar and the episode list follow at their own height, and the
+   * viewer scrolls. Loading and error states fill the box as before.
+   */
+  const scrollStacked = stacked && stackedLayout === 'scroll' && info !== null;
+  const firstAspect = useMemo(() => firstVisualAspectRatio(info?.features), [info]);
+  const dockPanelHeight = scrollStacked
+    ? stackedCameraPanelHeight(layoutBox.width, firstAspect)
+    : 0;
+  const scrollDock = useMemo(
+    () => (scrollStacked && dockPanelHeight > 0 ? { panelHeight: dockPanelHeight } : null),
+    [dockPanelHeight, scrollStacked],
+  );
 
   const hasData = info !== null && episodes.length > 0;
   const shouldShowSidebar = hasData && showSidebar && Boolean(sidebar);
@@ -128,6 +158,11 @@ export function ViewerLayout({
       maxWidth={600}
       handleLabel={t('sidebar.resizeHandle')}
       className="min-w-0 overflow-hidden"
+      defaultStackedHeight={
+        scrollDock
+          ? Math.max(SCROLL_STACKED_LIST_MIN_PX, Math.round(layoutBox.height * STACKED_LIST_SHARE))
+          : undefined
+      }
     >
       {sidebarHeader}
       {hostChrome ? <div className="shrink-0 border-b border-border/50">{hostChrome}</div> : null}
@@ -136,10 +171,18 @@ export function ViewerLayout({
   ) : null;
 
   const mainElement = (
-    <div key="main" className="flex-1 flex flex-col min-w-0 min-h-0">
-      <div className="flex-1 min-w-0 min-h-0 overflow-hidden relative">
+    <div
+      key="main"
+      className={cn('flex flex-col min-w-0', scrollDock ? 'flex-none' : 'flex-1 min-h-0')}
+    >
+      <div
+        className={cn(
+          'min-w-0 overflow-hidden relative',
+          scrollDock ? 'flex-none' : 'flex-1 min-h-0',
+        )}
+      >
         {info ? (
-          <div className="flex h-full w-full flex-col">
+          <div className={cn('flex w-full flex-col', !scrollDock && 'h-full')}>
             {error ? (
               <LoadFailureLine
                 offline={!online}
@@ -148,8 +191,14 @@ export function ViewerLayout({
                 onRetry={handleRetry}
               />
             ) : null}
-            <div className="relative min-h-0 flex-1">
-              <LazyDockviewLayout />
+            <div
+              className={cn('relative', !scrollDock && 'min-h-0 flex-1')}
+              style={scrollDock ? { height: scrollDock.panelHeight } : undefined}
+              data-testid="lerobot-panel-dock"
+            >
+              <StackedDockContext.Provider value={scrollDock}>
+                <LazyDockviewLayout />
+              </StackedDockContext.Provider>
             </div>
           </div>
         ) : blockingState ? (
@@ -207,11 +256,13 @@ export function ViewerLayout({
     <div
       ref={layoutRef}
       className={cn(
-        '@container/viewer flex flex-col h-full w-full min-h-0 overflow-hidden',
+        '@container/viewer flex flex-col h-full w-full min-h-0',
+        scrollDock ? 'overflow-x-hidden overflow-y-auto' : 'overflow-hidden',
         className,
       )}
       data-testid="lerobot-viewer-layout"
       data-layout={stacked ? 'stacked' : 'split'}
+      data-stacked-layout={scrollDock ? 'scroll' : undefined}
     >
       {/*
        * Below 640px of container width the episode sidebar stacks under the
@@ -219,7 +270,13 @@ export function ViewerLayout({
        * keyed children are reordered (not remounted), so DOM and focus order
        * always match the visual order.
        */}
-      <div className={cn('flex flex-1 min-h-0 overflow-hidden', stacked && 'flex-col')}>
+      <div
+        className={cn(
+          'flex',
+          scrollDock ? 'flex-none' : 'flex-1 min-h-0 overflow-hidden',
+          stacked && 'flex-col',
+        )}
+      >
         {stacked ? [mainElement, sidebarElement] : [sidebarElement, mainElement]}
       </div>
 

@@ -17,6 +17,11 @@ interface ResizableSidebarProps {
   orientation?: ResizableSidebarOrientation;
   /** Accessible name of the drag handle. */
   handleLabel?: string;
+  /**
+   * `vertical`: the height (px) before the reader drags, instead of a share of
+   * the container (for a container whose height follows its content).
+   */
+  defaultStackedHeight?: number;
 }
 
 /** Smallest content area kept beside or above the sidebar while dragging (px). */
@@ -36,6 +41,7 @@ export const ResizableSidebar: React.FC<ResizableSidebarProps> = ({
   className = '',
   orientation = 'horizontal',
   handleLabel,
+  defaultStackedHeight,
 }) => {
   const vertical = orientation === 'vertical';
   const [width, setWidth] = useState(defaultWidth);
@@ -180,7 +186,12 @@ export const ResizableSidebar: React.FC<ResizableSidebarProps> = ({
   const sidebarStyle: React.CSSProperties = vertical
     ? {
         width: '100%',
-        flex: height == null ? `0 0 ${STACKED_DEFAULT_SHARE * 100}%` : `0 0 ${height}px`,
+        flex:
+          height != null
+            ? `0 0 ${height}px`
+            : defaultStackedHeight != null
+              ? `0 0 ${defaultStackedHeight}px`
+              : `0 0 ${STACKED_DEFAULT_SHARE * 100}%`,
         minHeight: MIN_STACKED_HEIGHT_PX,
       }
     : {

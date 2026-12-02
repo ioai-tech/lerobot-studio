@@ -1,4 +1,17 @@
-import type { SegmentReviewDisplay } from '@/core';
+import { segmentReviewDisplay, type Segment, type SegmentReviewDisplay } from '@/core';
+
+/**
+ * The review display a segment shows: `segmentReviewDisplay`, or, without
+ * the review UI (`segmentReview={false}`), `excluded` for an excluded
+ * segment (a host fact) and `null` (no review state) for any other.
+ */
+export function shownReviewDisplay(
+  segment: Segment,
+  segmentReview: boolean,
+): SegmentReviewDisplay | null {
+  if (segmentReview) return segmentReviewDisplay(segment);
+  return segment.excluded ? 'excluded' : null;
+}
 
 /** Words of each review display (`segmentReviewDisplay`), shared by the track, list and inspector. */
 export const REVIEW_TEXT = {

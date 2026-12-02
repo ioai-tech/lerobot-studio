@@ -70,8 +70,17 @@ if (!Number.isFinite(scale) || scale <= 0 || scale > 1) {
 //   to 2.24 MiB / 644.0 KiB. Ceiling 1,186,000 / 332,000 -> 1,264,500 / 355,200.
 // - Library lazy Dockview 585.9 KiB / 137.8 KiB (main 583.8 / 136.8): within
 //   its ceiling, unchanged.
+//
+// 2026-12-02 review (host review options, EmbodiFlow walks 2026-12-01/02):
+// library entry 463,294 / 143,326 (main 2364d29 460,611 / 142,588; +2,683 /
+// +738, 626 bytes over its gzip ceiling): the `segmentReview` gates (filters,
+// keys, list, track), `onUnconfirm`'s undo step, the `stackedLayout="scroll"`
+// sizing in the viewer layout, and eleven English messages (localized panel
+// announcements, the issue count per label). They run in the provider and the
+// layout, which the entry holds. Ceiling 462,400 / 142,700 -> 476,000 /
+// 147,000 (~3%), the value the camera-priority change (#141) proposes too.
 const budgets = {
-  libEntry: { raw: 462_400, gzip: 142_700 },
+  libEntry: { raw: 476_000, gzip: 147_000 },
   libCss: { raw: 360_000, gzip: 107_000 },
   webInitialJs: { raw: 2_465_000, gzip: 699_000 },
   webInitialCss: { raw: 199_000, gzip: 24_700 },

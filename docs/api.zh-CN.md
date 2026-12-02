@@ -76,6 +76,8 @@ const fields: AnnotationField[] = [
 
 - **`annotation`** 让分段由宿主控制。`value` 是 `AnnotationDocument`：按 `episode_index` 存放分段；没有条目或没有分段的 Episode 整段使用。查看器立即显示每次修改，并以每步一个带类型的 `AnnotationChange` 调用 `onChange`。宿主应用修改（导出的 `applyChange(doc, change, ctx)` 是参考 reducer）、持久化，然后把新的 `value` 传回以替换预览。修改按顺序传给 `onChange`，每个都带一个稳定的 `changeId`。拒绝修改时保持 `value` 不变，并把 `saveState` 设为 `{ kind: 'refused', message, changeIds }` 指明被拒绝的修改：查看器只丢弃这些修改（及其所属的撤销步骤）并显示原因。每个 id 只处理一次，因此重复渲染同一个拒绝不会有副作用。不传 `changeIds` 时，每个新的 `kind: 'refused'` 的 `saveState` 对象会拒绝最早一个尚未确认的修改；请传 id。当 `value` 覆盖了尚未确认的修改（其他人已保存、宿主重新加载）时，请同时把 `saveState.kind` 设为 `'reloaded'`：查看器按原样显示该 `value`，对该 `saveState` 对象丢弃一次所有尚未确认的修改（同一对象下之后的 value 视为普通应答），只保留仍然适用的撤销历史。没有 `onChange` 时文档只读。`canDelete(segment)` 可逐个分段隐藏删除，`newSegmentReview` 设置用户新建分段的审核状态（默认 `'confirmed'`）。不传 `annotation` 时，分段保存在查看器会话中，且需在可写数据集上进入 **编辑 Episode** 才能编辑。
 - `value` 和 `saveState` 按引用比较。内容不变时请保持同一个对象：每次渲染都重建 `value` 的宿主会让查看器每次都重放未确认的修改并重新检查撤销历史。不带 `changeIds` 的拒绝必须每个被拒绝的修改只创建一次，否则每次重新渲染都会再拒绝一个修改；带 `changeIds` 的拒绝可以安全地重复渲染。比宿主应答更快的修改会保留，并叠加显示在每个新的 `value` 之上，直到宿主的 `value` 包含它们。
+- **`annotation.onUnconfirm`** 让一次确认成为可撤销的一步：`A`、详情中的确认和全部确认照常确认（通过 `onChange` 发送 `confirm`），之后撤销（`Ctrl/⌘+Z`、撤销按钮）会调用 `onUnconfirm({ op: 'unconfirm', episodeIndex, ids }, { changeId })`，其中是这次确认所确认的分段；重做再次发送 `confirm`。宿主像应用修改一样应用它（`applyChange` 接受 `AnnotationUnconfirm`），持久化后传回新的 `value`，或通过 `saveState` 按 `changeId` 拒绝。`unconfirm` 从不发往 `onChange`，因此 `AnnotationChange` 仍是八种操作。不传 `onUnconfirm` 时，确认无法撤销。
+- **`segmentReview`**（默认 `true`）显示分段审核界面：轨道、列表和详情中每个分段的审核状态（待审核 / 已确认）、`N / M 已确认`、“待审核”筛选、确认和全部确认及其快捷键（`A`、`Shift+A`），以及全部确认对话框。`segmentReview={false}` 会移除以上全部内容，适用于在别处审核的宿主（例如对整条录制给出一个结论）：分段仍会列出、选中和编辑，从不发送 `confirm`，`A` 和 `Shift+A` 留给页面，快捷键表也不列出它们。已排除的分段仍显示为已排除；只有“问题”筛选能缩小列表时，列表才显示筛选。
 - **`readOnly`** 始终优先：无论 `annotation` 内容如何，都不渲染编辑控件，编辑快捷键也不生效。分段、审核状态、字段值和宿主标记（`segment.status`）仍会显示，导航快捷键仍可用。`readOnly: true` 的单个分段也会拒绝编辑。
 - **`segment.excluded`** 是宿主的事实：该范围已被排除（不进入宿主据此构建的内容）。查看器在轨道、列表和检查器中把它显示为灰色斜纹并标注“已排除”，无论 `review` 是什么都不会显示为已确认或待审核，也不计入“已确认 N / M”（单独计数）、“待审核”筛选和 `Shift+A`；`A` 和检查器中的“确认”也不会确认它（只有待审核的分段可以确认）。编辑和确认都不会改变它；拆分后两半都保留它。请使用此字段，而不是只作标记用的 `status` 文案。
 - 分段列表只在“有问题”筛选能缩小列表时才显示它：部分分段有问题而部分没有。每个分段都有问题（录制级警告覆盖全部）或都没有时，隐藏该筛选，列表和 `Shift+A` 都按“全部”处理，已选的筛选也重置为“全部”。
@@ -91,16 +93,16 @@ const fields: AnnotationField[] = [
 
 每次修改都是以下八种操作之一。撤销会通过 `onChange` 发送逆操作；查看器保留最近 100 步，从不发送历史快照。
 
-| 操作      | 效果                                                                                                                                    | 撤销时发送的逆操作       |
-| --------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
-| `create`  | 新增分段                                                                                                                                | `delete`                 |
-| `update`  | 修改 `startFrame`、`endFrame`、`task`、`subtasks` 或 `values`（`values` 按键合并，`null` 清除该键）                                     | 带旧值的 `update`        |
-| `delete`  | 删除分段                                                                                                                                | 携带完整分段的 `restore` |
-| `restore` | 恢复已删除的分段                                                                                                                        | `delete`                 |
-| `split`   | 左半保留 `id`（`startFrame..atFrame-1`），右半使用 `newId`；复制任务、字段值、审核状态和来源；跨越拆分点的子任务被切开                  | `merge`                  |
-| `merge`   | `withId` 必须是下一个分段；保留第一个分段的任务、字段值和来源，合并标签列表，两者都已确认时结果才是已确认；被拆分切开的子任务会重新连接 | `unmerge`                |
-| `unmerge` | 精确恢复两个分段                                                                                                                        | `merge`                  |
-| `confirm` | 设为 `review: 'confirmed'`                                                                                                              | 无：确认无法撤销         |
+| 操作      | 效果                                                                                                                                    | 撤销时发送的逆操作                                                         |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `create`  | 新增分段                                                                                                                                | `delete`                                                                   |
+| `update`  | 修改 `startFrame`、`endFrame`、`task`、`subtasks` 或 `values`（`values` 按键合并，`null` 清除该键）                                     | 带旧值的 `update`                                                          |
+| `delete`  | 删除分段                                                                                                                                | 携带完整分段的 `restore`                                                   |
+| `restore` | 恢复已删除的分段                                                                                                                        | `delete`                                                                   |
+| `split`   | 左半保留 `id`（`startFrame..atFrame-1`），右半使用 `newId`；复制任务、字段值、审核状态和来源；跨越拆分点的子任务被切开                  | `merge`                                                                    |
+| `merge`   | `withId` 必须是下一个分段；保留第一个分段的任务、字段值和来源，合并标签列表，两者都已确认时结果才是已确认；被拆分切开的子任务会重新连接 | `unmerge`                                                                  |
+| `unmerge` | 精确恢复两个分段                                                                                                                        | `merge`                                                                    |
+| `confirm` | 设为 `review: 'confirmed'`                                                                                                              | 无：确认无法撤销（传入 `annotation.onUnconfirm` 时为发往它的 `unconfirm`） |
 
 重做会重新发送正向修改；重做 `split` 时会调用 `createSegmentId` 生成新的 `newId`，重做 `create` 以 `restore` 发送。编辑永远不会改变 `review`。违反规则的修改会以带类型的 `AnnotationRefusalCode` 被拒绝（例如 `SEGMENT_OVERLAP`、`RANGE_OUTSIDE_EPISODE`、`MERGE_NOT_ADJACENT`），不会自动修正数值。
 

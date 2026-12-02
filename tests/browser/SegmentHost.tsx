@@ -1,6 +1,11 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { LeRobotViewer } from '@/components/LeRobotViewer';
-import { applyChange, type AnnotationChange, type AnnotationDocument } from '@/core';
+import {
+  applyViewerChange,
+  type AnnotationChange,
+  type AnnotationDocument,
+  type AnnotationUnconfirm,
+} from '@/core';
 import type { LeRobotAnnotationSaveState } from '@/contexts/annotationTypes';
 import type { LeRobotSelection } from '@/contexts/hostTypes';
 import type { LeRobotKeyboardScope } from '@/hooks/pageKeys';
@@ -8,7 +13,8 @@ import type { DataSource } from '@/platform';
 import type { LeRobotMessages } from '@/i18n/messageKeys';
 import { FetchDataSource } from './fixtures';
 import { FIXTURE, ctx, fields as defaultFields, type HostLog } from './segmentHarness';
-import type { AnnotationField } from '@/core';
+import type { AnnotationField, TimelineMarker } from '@/core';
+import type { LeRobotStackedLayout } from '@/components/LeRobotViewer';
 
 /**
  * A host that persists changes after `delayMs` (late answers) or refuses
@@ -27,6 +33,10 @@ export function Host({
   language = 'en',
   keyboardScope,
   onSelectionChange,
+  segmentReview,
+  undoConfirm,
+  markers,
+  stackedLayout,
 }: {
   initial: AnnotationDocument;
   log: HostLog;
@@ -42,6 +52,12 @@ export function Host({
   language?: string;
   keyboardScope?: LeRobotKeyboardScope;
   onSelectionChange?: (selection: LeRobotSelection) => void;
+  /** `LeRobotViewer`'s `segmentReview` (omitted: the default). */
+  segmentReview?: boolean;
+  /** Pass `annotation.onUnconfirm` (Confirm becomes an undo step); omitted: the default. */
+  undoConfirm?: boolean;
+  markers?: TimelineMarker[];
+  stackedLayout?: LeRobotStackedLayout;
 }) {
   const [value, setValue] = useState(initial);
   const [saveState, setSaveState] = useState<LeRobotAnnotationSaveState>({ kind: 'idle' });
@@ -53,7 +69,7 @@ export function Host({
     setValue(doc);
   };
   const onChange = useCallback(
-    (change: AnnotationChange, meta: { changeId: string }) => {
+    (change: AnnotationChange | AnnotationUnconfirm, meta: { changeId: string }) => {
       log.changes.push(change);
       if (refuse) {
         setSaveState({ kind: 'refused', message: 'Server says no', changeIds: [meta.changeId] });
@@ -61,7 +77,7 @@ export function Host({
       }
       setSaveState({ kind: 'saving' });
       const answer = () => {
-        const result = applyChange(valueRef.current, change, ctx);
+        const result = applyViewerChange(valueRef.current, change, ctx);
         if (!result.ok) {
           setSaveState({
             kind: 'refused',
@@ -87,9 +103,17 @@ export function Host({
             onChange,
             saveState,
             createSegmentId: () => `new-${++next.current}`,
+            ...(undoConfirm
+              ? {
+                  onUnconfirm: (change: AnnotationUnconfirm, meta: { changeId: string }) => {
+                    log.unconfirmCalls = (log.unconfirmCalls ?? 0) + 1;
+                    onChange(change, meta);
+                  },
+                }
+              : {}),
           }
         : { value },
-    [editable, onChange, saveState, value],
+    [editable, log, onChange, saveState, undoConfirm, value],
   );
   return (
     <LeRobotViewer
@@ -100,6 +124,9 @@ export function Host({
       annotation={annotation}
       readOnly={readOnly}
       fields={fields}
+      {...(segmentReview === undefined ? {} : { segmentReview })}
+      {...(markers === undefined ? {} : { markers })}
+      {...(stackedLayout === undefined ? {} : { stackedLayout })}
       messages={
         {
           'segments.progress': '{{confirmed}} of {{total}} reviewed',

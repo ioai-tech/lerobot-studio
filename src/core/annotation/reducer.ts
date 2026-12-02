@@ -4,7 +4,11 @@ import type {
   AnnotationDocument,
   AnnotationRefusal,
   AnnotationRefusalCode,
+  AnnotationUnconfirm,
   ApplyChangeResult,
+  ApplyUnconfirmResult,
+  ViewerApplyResult,
+  ViewerChange,
   Segment,
   SegmentFieldValue,
   SegmentPatch,
@@ -309,7 +313,7 @@ export function mergeValues(
 
 function applyUnchecked(
   doc: AnnotationDocument,
-  change: AnnotationChange,
+  change: ViewerChange,
   ctx: AnnotationContext,
 ): { doc: AnnotationDocument; inverse: AnnotationChange | null } {
   const { episodeIndex } = change;
@@ -523,6 +527,28 @@ function applyUnchecked(
         inverse: null,
       };
     }
+    case 'unconfirm': {
+      if (!Array.isArray(change.ids) || change.ids.length === 0) {
+        refuse('PATCH_INVALID', 'Unconfirm needs at least one segment id');
+      }
+      const ids = new Set(change.ids);
+      for (const id of ids) requireEditable(requireSegment(segments, id));
+      const reverted = segments
+        .filter((item) => ids.has(item.id) && item.review === 'confirmed')
+        .map((item) => item.id);
+      return {
+        doc: withEpisode(
+          doc,
+          episodeIndex,
+          segments.map((item) =>
+            ids.has(item.id) && item.review !== 'to_review'
+              ? { ...cloneSegment(item), review: 'to_review' }
+              : item,
+          ),
+        ),
+        inverse: reverted.length > 0 ? { op: 'confirm', episodeIndex, ids: reverted } : null,
+      };
+    }
     default: {
       const unknown = change as { op?: unknown };
       refuse('PATCH_INVALID', `Unknown change "${String(unknown.op)}"`);
@@ -540,7 +566,27 @@ export function applyChange(
   doc: AnnotationDocument,
   change: AnnotationChange,
   ctx: AnnotationContext,
-): ApplyChangeResult {
+): ApplyChangeResult;
+/** Apply the undo of a Confirm (`annotation.onUnconfirm`). */
+export function applyChange(
+  doc: AnnotationDocument,
+  change: AnnotationUnconfirm,
+  ctx: AnnotationContext,
+): ApplyUnconfirmResult;
+export function applyChange(
+  doc: AnnotationDocument,
+  change: ViewerChange,
+  ctx: AnnotationContext,
+): ViewerApplyResult {
+  return applyViewerChange(doc, change, ctx);
+}
+
+/** @internal `applyChange` for any change of the editing engine (`unconfirm` included). */
+export function applyViewerChange(
+  doc: AnnotationDocument,
+  change: ViewerChange,
+  ctx: AnnotationContext,
+): ViewerApplyResult {
   try {
     const { doc: next, inverse } = applyUnchecked(doc, change, ctx);
     return { ok: true, doc: next, inverse };

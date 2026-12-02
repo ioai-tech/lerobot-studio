@@ -935,7 +935,8 @@
     "confirmAll": {
       "title": "确认 {count} 个分段？",
       "description": "当前筛选中所有待审核的分段都将被确认。确认无法撤销。",
-      "confirm": "确认 {count} 个分段"
+      "confirm": "确认 {count} 个分段",
+      "descriptionUndoable": "当前筛选中所有待审核的分段都将被确认。撤销（Ctrl/⌘+Z）可将它们恢复为待审核。"
     },
     "save": {
       "idle": "",
@@ -973,7 +974,8 @@
       "subtaskNeedsSegment": "请先添加分段：子任务属于分段。",
       "suggestionsApplied": "已添加 {count} 个建议分段待审核。",
       "excludedNotConfirmed": "已排除的分段不能确认。",
-      "nextToReview": "下一个待审核：#{{n}}。"
+      "nextToReview": "下一个待审核：#{{n}}。",
+      "confirmedUndoable": "已确认 {count} 个分段。"
     },
     "refusal": {
       "EPISODE_UNKNOWN": "该片段不在此数据集中。",
@@ -1004,10 +1006,20 @@
       "frameStep10": "后退 / 前进 10 帧",
       "firstLast": "第一帧 / 最后一帧"
     },
-    "narrowEditing": "编辑需要更宽的窗口。播放和分段列表仍可使用。"
+    "narrowEditing": "编辑需要更宽的窗口。播放和分段列表仍可使用。",
+    "rowPlain": "分段 {{n}}，{{time}}"
   },
   "viewer": {
-    "regionLabel": "数据集查看器"
+    "regionLabel": "数据集查看器",
+    "announce": {
+      "panelOpened": "已打开{{title}}",
+      "panelClosed": "已关闭{{title}}",
+      "groupMaximized": "已最大化{{title}}",
+      "groupRestored": "已还原{{title}}",
+      "groupFloated": "{{title}}已浮动",
+      "groupDocked": "{{title}}已停靠",
+      "groupPoppedOut": "已在新窗口中打开{{title}}"
+    }
   },
   "markers": {
     "label": "标记",
@@ -1026,7 +1038,8 @@
       "next": "{{label}}：下一个",
       "previous": "{{label}}：上一个",
       "keys": "{{label}}：上一个 / 下一个"
-    }
+    },
+    "issueLabelCount": "{{label}} ×{{count}}"
   },
   "overlay": {
     "legend": "建议（只读）",

@@ -242,6 +242,18 @@ const VideoPanelContent: React.FC<VideoPanelProps> = ({ params }) => {
     const onSeeked = () => {
       if (video.readyState >= 2) releaseHoldWhenPainted();
     };
+    /**
+     * `loadeddata` fires once per load. The element can reach a frame again
+     * without it (data arriving after a seek, play, a reload that went back
+     * to a frame it had): whenever it reports one, the camera shows it and
+     * the waiting text goes (walk W2c V-01: "Waiting for video file…" stayed
+     * on cameras that showed their video).
+     */
+    const onFrameAvailable = () => {
+      if (video.readyState < 2 || !video.getAttribute('src') || !sourceRef.current) return;
+      setHasVideo(true);
+      setIsInitialLoading(false);
+    };
     const onError = () => {
       const current = sourceRef.current;
       if (!current || !video.getAttribute('src')) return;
@@ -272,10 +284,13 @@ const VideoPanelContent: React.FC<VideoPanelProps> = ({ params }) => {
     };
     video.addEventListener('error', onError);
     video.addEventListener('seeked', onSeeked);
+    const frameEvents = ['seeked', 'canplay', 'playing', 'timeupdate'] as const;
+    for (const name of frameEvents) video.addEventListener(name, onFrameAvailable);
     video.addEventListener('loadstart', onLoadStart);
     video.addEventListener('emptied', onLoadEnded);
     video.addEventListener('abort', onLoadEnded);
     return () => {
+      for (const name of frameEvents) video.removeEventListener(name, onFrameAvailable);
       video.removeEventListener('loadstart', onLoadStart);
       video.removeEventListener('emptied', onLoadEnded);
       video.removeEventListener('abort', onLoadEnded);

@@ -1,4 +1,4 @@
-import type { AnnotationChange, Segment, SegmentPatch, SegmentSubtask } from './types';
+import type { Segment, SegmentPatch, SegmentSubtask, ViewerChange } from './types';
 
 /** A hint is shown only as non-empty text. */
 function hintText(hint: unknown): string | null {
@@ -45,7 +45,7 @@ function patchWithoutHints(patch: SegmentPatch): SegmentPatch {
  * a segment copied into a change (a restore, an unmerge, a subtask list) does
  * not carry them back.
  */
-export function withoutDisplayHints(change: AnnotationChange): AnnotationChange {
+export function withoutDisplayHints(change: ViewerChange): ViewerChange {
   switch (change.op) {
     case 'create':
     case 'restore':

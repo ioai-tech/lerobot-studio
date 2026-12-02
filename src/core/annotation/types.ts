@@ -114,6 +114,25 @@ export type AnnotationChange =
 
 export type AnnotationChangeOp = AnnotationChange['op'];
 
+/**
+ * The undo of a Confirm: the segments go back to `to_review`. The viewer sends
+ * it only to a host that passes `annotation.onUnconfirm`, never to `onChange`,
+ * so `AnnotationChange` stays the eight ops a host already handles.
+ * `applyChange` applies it; its inverse is `confirm`.
+ */
+export interface AnnotationUnconfirm {
+  op: 'unconfirm';
+  episodeIndex: number;
+  /** Segments to put back to review (those the undone Confirm confirmed). */
+  ids: string[];
+}
+
+/** @internal Every change the viewer's editing engine applies: the host ops and `unconfirm`. */
+export type ViewerChange = AnnotationChange | AnnotationUnconfirm;
+
+/** @internal A refusal of any `ViewerChange`. */
+export type ViewerRefusal = Omit<AnnotationRefusal, 'op'> & { op: ViewerChange['op'] };
+
 /** A host-declared field rendered in the inspector, in order. */
 export interface AnnotationField {
   /** Key in `segment.values`; also the export column `segment_<id>`. */
@@ -188,3 +207,18 @@ export type ApplyChangeResult =
       inverse: AnnotationChange | null;
     }
   | { ok: false; refusal: AnnotationRefusal };
+
+/** What `applyChange` returns for an `AnnotationUnconfirm`. */
+export type ApplyUnconfirmResult =
+  | {
+      ok: true;
+      doc: AnnotationDocument;
+      /** `confirm` of the segments it put back to review, or `null` when there were none. */
+      inverse: AnnotationChange | null;
+    }
+  | { ok: false; refusal: Omit<AnnotationRefusal, 'op'> & { op: 'unconfirm' } };
+
+/** @internal What the editing engine's reducer returns for any `ViewerChange`. */
+export type ViewerApplyResult =
+  | { ok: true; doc: AnnotationDocument; inverse: AnnotationChange | null }
+  | { ok: false; refusal: ViewerRefusal };
