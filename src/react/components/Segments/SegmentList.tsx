@@ -5,9 +5,9 @@ import {
   frameToInTime,
   frameToOutTime,
   getEpisodeSegments,
+  markerLabelCounts,
   matchesSegmentFilter,
   segmentIssueMarkers,
-  segmentReviewDisplay,
   segmentTaskHint,
   reviewProgress,
   type SegmentFilter,
@@ -15,7 +15,7 @@ import {
 import { cn } from '@/ui';
 import { useLeRobotData, useLeRobotSegments } from '../../contexts/LeRobotContext';
 import { onRadioGroupKeyDown, radioTabIndex } from './radioGroup';
-import { REVIEW_TEXT } from './reviewDisplay';
+import { REVIEW_TEXT, shownReviewDisplay } from './reviewDisplay';
 import { useOriginText } from './annotationText';
 
 const FILTER_KEYS: Record<SegmentFilter, string> = {
@@ -27,9 +27,9 @@ const FILTER_KEYS: Record<SegmentFilter, string> = {
 /** "N / M confirmed" with a bar, over the document's segments that are not excluded. */
 export function SegmentProgress() {
   const { t } = useTranslation();
-  const { doc } = useLeRobotSegments();
+  const { doc, segmentReview } = useLeRobotSegments();
   const { confirmed, total, excluded } = reviewProgress(doc);
-  if (total === 0 && excluded === 0) return null;
+  if (!segmentReview || (total === 0 && excluded === 0)) return null;
   return (
     <div className="flex min-w-0 items-center gap-2" data-testid="lerobot-segment-progress">
       <span className="shrink-0 text-xs text-muted-foreground">
@@ -114,7 +114,8 @@ export const SegmentList: React.FC<{ episodeIndex: number; showTitle?: boolean }
           <h3 className="text-sm font-medium text-foreground">{t('segments.title')}</h3>
         ) : null}
         <SegmentProgress />
-        {all.length > 0 ? (
+        {/* One filter left (no review UI, no Issues to narrow to) is no choice: none shown. */}
+        {all.length > 0 && offered.length > 1 ? (
           <div
             role="radiogroup"
             aria-label={t('segments.filter.label')}
@@ -157,14 +158,20 @@ export const SegmentList: React.FC<{ episodeIndex: number; showTitle?: boolean }
         >
           {visible.map(({ segment, number }) => {
             const selected = segment.id === segments.selectedSegmentId;
-            const display = segmentReviewDisplay(segment);
+            const display = shownReviewDisplay(segment, segments.segmentReview);
             const hint = segmentTaskHint(segment);
             const time = `${frameToInTime(segment.startFrame, fps)}–${frameToOutTime(segment.endFrame, fps)}`;
-            const reviewText = t(REVIEW_TEXT[display]);
+            const reviewText = display ? t(REVIEW_TEXT[display]) : null;
             const markerIssues = segmentIssueMarkers(segment, episodeMarkers);
+            // A check with several spans on the segment is named once (×n).
+            const issueLabels = markerLabelCounts(markerIssues).map(({ label, count }) =>
+              count > 1 ? t('markers.issueLabelCount', { label, count }) : label,
+            );
             // Who suggested it matters until a person confirmed it; then the
-            // row no longer repeats it (the details keep it).
-            const origin = display === 'confirmed' ? null : originText(segment.origin);
+            // row no longer repeats it (the details keep it). Without the
+            // review UI the row never names it either.
+            const origin =
+              display === 'confirmed' || display === null ? null : originText(segment.origin);
             // The row's label hides its content, so the badges are its description.
             const statusId = segment.status ? `${listId}-status-${number}` : null;
             const issuesId = markerIssues.length > 0 ? `${listId}-issues-${number}` : null;
@@ -181,11 +188,15 @@ export const SegmentList: React.FC<{ episodeIndex: number; showTitle?: boolean }
                     display === 'excluded' &&
                       'bg-[repeating-linear-gradient(135deg,transparent_0_6px,rgba(115,115,115,0.10)_6px_12px)]',
                   )}
-                  data-review={display}
+                  data-review={display ?? undefined}
                   data-segment-id={segment.id}
                   aria-current={selected ? 'true' : undefined}
                   data-focus-item=""
-                  aria-label={t('segments.row', { n: number, time, review: reviewText })}
+                  aria-label={
+                    reviewText
+                      ? t('segments.row', { n: number, time, review: reviewText })
+                      : t('segments.rowPlain', { n: number, time })
+                  }
                   aria-describedby={describedBy}
                   onClick={() => segments.selectSegment(segment.id)}
                 >
@@ -194,8 +205,11 @@ export const SegmentList: React.FC<{ episodeIndex: number; showTitle?: boolean }
                       <Ban className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
                     ) : display === 'to_review' ? (
                       <CircleDot className="h-3.5 w-3.5 shrink-0 text-amber-500" aria-hidden />
-                    ) : (
+                    ) : display === 'confirmed' ? (
                       <CircleCheck className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden />
+                    ) : (
+                      // No review state: the row keeps its indent, with no mark.
+                      <span className="h-3.5 w-3.5 shrink-0" aria-hidden />
                     )}
                     <span className="font-mono">#{number}</span>
                     <span className="font-mono tabular-nums">{time}</span>
@@ -251,13 +265,13 @@ export const SegmentList: React.FC<{ episodeIndex: number; showTitle?: boolean }
                         <span
                           id={issuesId ?? undefined}
                           className="inline-flex items-center gap-0.5 text-destructive"
-                          title={markerIssues.map((marker) => marker.label).join('\n')}
+                          title={issueLabels.join('\n')}
                         >
                           <AlertTriangle className="h-3 w-3" aria-hidden />
                           {t('markers.issueCount', { count: markerIssues.length })}
                           <span className="sr-only">
                             {t('markers.issueList', {
-                              labels: markerIssues.map((marker) => marker.label).join(', '),
+                              labels: issueLabels.join(', '),
                             })}
                           </span>
                         </span>

@@ -25,6 +25,7 @@ export { LeRobotViewer, LeRobotViewerContent } from './components/LeRobotViewer'
 export { preloadLeRobotViewer } from './preload';
 export type { LeRobotKeyboardScope } from './hooks/pageKeys';
 export type {
+  LeRobotStackedLayout,
   LeRobotViewerError,
   LeRobotViewerErrorCode,
   LeRobotViewerProps,
@@ -100,7 +101,9 @@ export type {
   AnnotationField,
   AnnotationRefusal,
   AnnotationRefusalCode,
+  AnnotationUnconfirm,
   ApplyChangeResult,
+  ApplyUnconfirmResult,
   ReviewState,
   Segment,
   SegmentFieldValue,

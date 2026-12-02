@@ -6,7 +6,9 @@ export type {
   AnnotationField,
   AnnotationRefusal,
   AnnotationRefusalCode,
+  AnnotationUnconfirm,
   ApplyChangeResult,
+  ApplyUnconfirmResult,
   ReviewState,
   Segment,
   SegmentFieldValue,
@@ -15,10 +17,14 @@ export type {
   SegmentReviewDisplay,
   SegmentStatus,
   SegmentSubtask,
+  ViewerApplyResult,
+  ViewerChange,
+  ViewerRefusal,
 } from './types';
 export {
   EMPTY_ANNOTATION_DOCUMENT,
   applyChange,
+  applyViewerChange,
   concatSubtasks,
   findSegment,
   getEpisodeSegments,
@@ -51,6 +57,7 @@ export type {
 export {
   isIssueMarker,
   laneMarkerAt,
+  markerLabelCounts,
   markerRowsOf,
   markersOfEpisode,
   stepLaneMarker,

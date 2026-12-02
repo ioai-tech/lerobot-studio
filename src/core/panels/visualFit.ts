@@ -83,3 +83,28 @@ export function chooseCamerasPerRow(input: {
   }
   return best.perRow;
 }
+
+/** Width / height of the first camera (video or image) feature, as the panel layout orders them. */
+export function firstVisualAspectRatio(
+  features: Record<string, LeRobotFeature | undefined> | undefined,
+): number {
+  const first = Object.values(features ?? {}).find(
+    (feature) => feature?.dtype === 'video' || feature?.dtype === 'image',
+  );
+  return visualAspectRatio(first);
+}
+
+/**
+ * Height of the panel dock's title bar (dockview's
+ * `--dv-tabs-and-actions-container-height`, which the viewer keeps).
+ */
+export const DOCK_TITLE_PX = 35;
+
+/**
+ * Height of a camera panel shown at the full `width` in the stacked layout
+ * (`stackedLayout="scroll"`): the frame at its aspect ratio plus the title bar.
+ */
+export function stackedCameraPanelHeight(width: number, aspect: number): number {
+  if (!(width > 0)) return 0;
+  return Math.round(width / Math.max(0.1, aspect > 0 ? aspect : DEFAULT_ASPECT)) + DOCK_TITLE_PX;
+}

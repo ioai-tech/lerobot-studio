@@ -1,14 +1,9 @@
-import { applyChange, findSegment, isNoopPatch } from './reducer';
-import type {
-  AnnotationChange,
-  AnnotationContext,
-  AnnotationDocument,
-  SegmentPatch,
-} from './types';
+import { applyViewerChange, findSegment, isNoopPatch } from './reducer';
+import type { AnnotationContext, AnnotationDocument, SegmentPatch, ViewerChange } from './types';
 
 /** One change sent to a host, not yet reflected in its `value`. */
 export interface PendingChange<Tag = unknown> {
-  change: AnnotationChange;
+  change: ViewerChange;
   /** The viewer's id for this change, passed to the host with it. */
   changeId: string;
   /** Caller data kept with the change (e.g. its history step). */
@@ -16,13 +11,16 @@ export interface PendingChange<Tag = unknown> {
 }
 
 /** Whether `change` is already reflected in `doc` (the host applied it). */
-function alreadyApplied(doc: AnnotationDocument, change: AnnotationChange): boolean {
+function alreadyApplied(doc: AnnotationDocument, change: ViewerChange): boolean {
   if (change.op === 'update') {
     const found = findSegment(doc, change.id);
     return found !== null && isNoopPatch(found.segment, change.patch);
   }
   if (change.op === 'confirm') {
     return change.ids.every((id) => findSegment(doc, id)?.segment.review === 'confirmed');
+  }
+  if (change.op === 'unconfirm') {
+    return change.ids.every((id) => findSegment(doc, id)?.segment.review === 'to_review');
   }
   return false;
 }
@@ -42,7 +40,7 @@ export function rebasePending<Tag>(
   const kept: PendingChange<Tag>[] = [];
   for (const item of pending) {
     if (alreadyApplied(doc, item.change)) continue;
-    const result = applyChange(doc, item.change, ctx);
+    const result = applyViewerChange(doc, item.change, ctx);
     if (!result.ok) continue;
     doc = result.doc;
     kept.push(item);
@@ -62,9 +60,9 @@ function mergePatch(older: SegmentPatch, newer: SegmentPatch): SegmentPatch {
  * the older inverse (the values before both). `null` when they cannot fold.
  */
 export function composeUpdateSteps(
-  older: { forward: AnnotationChange[]; inverse: AnnotationChange[] },
-  newer: { forward: AnnotationChange[]; inverse: AnnotationChange[] },
-): { forward: AnnotationChange[]; inverse: AnnotationChange[] } | null {
+  older: { forward: ViewerChange[]; inverse: ViewerChange[] },
+  newer: { forward: ViewerChange[]; inverse: ViewerChange[] },
+): { forward: ViewerChange[]; inverse: ViewerChange[] } | null {
   const [of, oi] = [older.forward, older.inverse];
   const [nf, ni] = [newer.forward, newer.inverse];
   if (of.length !== 1 || oi.length !== 1 || nf.length !== 1 || ni.length !== 1) return null;

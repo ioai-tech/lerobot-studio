@@ -1,5 +1,5 @@
-import { applyChange } from './reducer';
-import type { AnnotationChange, AnnotationContext, AnnotationDocument, Segment } from './types';
+import { applyViewerChange } from './reducer';
+import type { AnnotationContext, AnnotationDocument, Segment, ViewerChange } from './types';
 
 /** Undo / redo keeps at most this many steps. */
 export const ANNOTATION_HISTORY_LIMIT = 100;
@@ -9,8 +9,8 @@ export const ANNOTATION_HISTORY_LIMIT = 100;
  * undoes it (in order). A batch (e.g. applying suggestions) is one step.
  */
 export interface AnnotationHistoryEntry {
-  forward: AnnotationChange[];
-  inverse: AnnotationChange[];
+  forward: ViewerChange[];
+  inverse: ViewerChange[];
 }
 
 export interface AnnotationHistory {
@@ -36,7 +36,7 @@ export function pushHistory(
 /** Take the newest step: emit `changes` and keep the step for redo. */
 export function takeUndo(
   history: AnnotationHistory,
-): { history: AnnotationHistory; changes: AnnotationChange[] } | null {
+): { history: AnnotationHistory; changes: ViewerChange[] } | null {
   const entry = history.undo[history.undo.length - 1];
   if (!entry) return null;
   return {
@@ -49,7 +49,7 @@ function renameSegmentId(segment: Segment, from: string, to: string): Segment {
   return segment.id === from ? { ...segment, id: to } : segment;
 }
 
-function renameInChange(change: AnnotationChange, from: string, to: string): AnnotationChange {
+function renameInChange(change: ViewerChange, from: string, to: string): ViewerChange {
   const swap = (id: string) => (id === from ? to : id);
   switch (change.op) {
     case 'create':
@@ -70,6 +70,7 @@ function renameInChange(change: AnnotationChange, from: string, to: string): Ann
         before: renameSegmentId(change.before, from, to),
       };
     case 'confirm':
+    case 'unconfirm':
       return { ...change, ids: change.ids.map(swap) };
   }
 }
@@ -94,12 +95,12 @@ function renameInEntry(
 export function takeRedo(
   history: AnnotationHistory,
   createSegmentId: () => string,
-): { history: AnnotationHistory; changes: AnnotationChange[] } | null {
+): { history: AnnotationHistory; changes: ViewerChange[] } | null {
   const entry = history.redo[history.redo.length - 1];
   if (!entry) return null;
   let current = entry;
   let rest = history.redo.slice(0, -1);
-  const changes: AnnotationChange[] = [];
+  const changes: ViewerChange[] = [];
   for (let index = 0; index < current.forward.length; index++) {
     const change = current.forward[index];
     if (change.op === 'split') {
@@ -121,12 +122,12 @@ export function takeRedo(
 
 function replay(
   doc: AnnotationDocument,
-  changes: readonly AnnotationChange[],
+  changes: readonly ViewerChange[],
   ctx: AnnotationContext,
 ): AnnotationDocument | null {
   let current = doc;
   for (const change of changes) {
-    const result = applyChange(current, change, ctx);
+    const result = applyViewerChange(current, change, ctx);
     if (!result.ok) return null;
     current = result.doc;
   }

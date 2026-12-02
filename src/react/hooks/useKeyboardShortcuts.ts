@@ -137,6 +137,8 @@ export const useKeyboardShortcuts = (
       const api = segmentsRef.current;
       const shortcut = SEGMENT_SHORTCUTS.find((item) => item.id === id);
       if (!shortcut || (shortcut.edit && !api.canEdit)) return false;
+      // Without the review UI (`segmentReview={false}`) A and Shift+A are the page's.
+      if (shortcut.review && !api.segmentReview) return false;
       const frame = getFrameIndex();
       const nudge = (direction: 1 | -1, seconds: boolean) => {
         api.nudgeEdgeNearPlayhead(

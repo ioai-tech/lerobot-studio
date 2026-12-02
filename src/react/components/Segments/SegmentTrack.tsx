@@ -1,8 +1,8 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { frameAtFraction, frameRangeStyle, segmentReviewDisplay, type Segment } from '@/core';
+import { frameAtFraction, frameRangeStyle, type Segment } from '@/core';
 import { cn } from '@/ui';
-import { REVIEW_TEXT, TRACK_LOOK } from './reviewDisplay';
+import { REVIEW_TEXT, TRACK_LOOK, shownReviewDisplay } from './reviewDisplay';
 
 type Range = { startFrame: number; endFrame: number };
 
@@ -20,6 +20,8 @@ export interface SegmentTrackProps {
   onSelect: (id: string) => void;
   /** Called once when an edge drag ends (one change per gesture). */
   onCommitRange: (id: string, range: Range) => void;
+  /** Show each segment's review state. @defaultValue true */
+  segmentReview?: boolean;
 }
 
 /**
@@ -34,6 +36,7 @@ export const SegmentTrack: React.FC<SegmentTrackProps> = ({
   editable,
   onSelect,
   onCommitRange,
+  segmentReview = true,
 }) => {
   const { t } = useTranslation();
   const trackRef = useRef<HTMLDivElement>(null);
@@ -107,24 +110,25 @@ export const SegmentTrack: React.FC<SegmentTrackProps> = ({
         const range = draft?.id === segment.id ? draft.range : segment;
         const position = frameRangeStyle(range.startFrame, range.endFrame, totalFrames);
         const selected = segment.id === selectedId;
-        const display = segmentReviewDisplay(segment);
+        const display = shownReviewDisplay(segment, segmentReview);
         const label = t('segments.trackSegment', { n: index + 1 });
-        const reviewText = t(REVIEW_TEXT[display]);
+        const reviewText = display ? t(REVIEW_TEXT[display]) : null;
         return (
           <div key={segment.id} role="listitem" className="absolute inset-y-0" style={position}>
             <button
               type="button"
               className={cn(
                 'h-full w-full min-w-1 overflow-hidden rounded-sm border px-1 text-left text-[10px] leading-4 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                TRACK_LOOK[display],
+                // Without a review state, a segment has the plain (confirmed) look.
+                TRACK_LOOK[display ?? 'confirmed'],
                 selected && 'ring-2 ring-primary ring-offset-1 ring-offset-background',
                 segment.status?.severity === 'fail' && 'border-destructive',
               )}
-              aria-label={`${label}, ${reviewText}`}
+              aria-label={reviewText ? `${label}, ${reviewText}` : label}
               aria-pressed={selected}
               data-focus-item=""
-              data-review={display}
-              title={`${label} · ${reviewText}`}
+              data-review={display ?? undefined}
+              title={reviewText ? `${label} · ${reviewText}` : label}
               onClick={(event) => {
                 event.stopPropagation();
                 onSelect(segment.id);

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   EMPTY_ANNOTATION_DOCUMENT,
   EMPTY_ANNOTATION_HISTORY,
-  applyChange,
+  applyViewerChange,
   canMutateSubtasks,
   clipSubtasksToRange,
   createManualSegment,
@@ -35,12 +35,13 @@ import {
   takeUndo,
   withoutDisplayHints,
   type AnnotationChange,
+  type ViewerChange,
   type AnnotationContext,
   type AnnotationDocument,
   type AnnotationHistory,
   type AnnotationHistoryEntry,
   type PendingChange,
-  type AnnotationRefusal,
+  type ViewerRefusal,
   type EpisodeMetadata,
   type LeRobotVersionCapability,
   type OrderedSegment,
@@ -65,7 +66,7 @@ export interface MarkerStep {
 
 /** What the status line says after the last action. */
 export type AnnotationNotice =
-  | { tone: 'error'; refusal: AnnotationRefusal; key?: undefined; undo?: undefined; at: number }
+  | { tone: 'error'; refusal: ViewerRefusal; key?: undefined; undo?: undefined; at: number }
   | {
       tone: 'info' | 'error';
       key: string;
@@ -86,6 +87,11 @@ type DispatchOptions = {
   notice?: { key: string; values?: Record<string, string | number>; undo?: boolean };
   /** The history step this dispatch performs (undo / redo), kept with the changes in flight. */
   entry?: AnnotationHistoryEntry;
+  /**
+   * The changes that undo this dispatch (in undo order), for a change the
+   * reducer gives no inverse (`confirm` with `annotation.onUnconfirm`).
+   */
+  inverse?: ViewerChange[];
 };
 
 const COALESCE_MS = 1000;
@@ -199,6 +205,10 @@ export function useSegmentAnnotation({
   );
 
   const readOnly = Boolean(config.readOnly);
+  /** The segment review UI and keys (`segmentReview`); off, nothing confirms. */
+  const segmentReview = config.segmentReview !== false;
+  /** Confirm is an undo step whose undo sends `unconfirm` (the host passes `onUnconfirm`). */
+  const undoConfirm = segmentReview && controlled && typeof annotation?.onUnconfirm === 'function';
   const supported = versionCapability?.status === 'supported';
   /** The viewer is narrower than editing needs (set by the layout). */
   const [narrow, setNarrow] = useState(false);
@@ -312,7 +322,7 @@ export function useSegmentAnnotation({
   const getLastNotice = useCallback(() => noticeRef.current, []);
 
   const showRefusal = useCallback(
-    (refusal: AnnotationRefusal) => {
+    (refusal: ViewerRefusal) => {
       publishNotice({ tone: 'error', refusal, at: Date.now() });
     },
     [publishNotice],
@@ -332,14 +342,14 @@ export function useSegmentAnnotation({
 
   /** Apply changes in order; all or nothing. Returns false (and shows why) on refusal. */
   const dispatch = useCallback(
-    (changes: AnnotationChange[], options: DispatchOptions = {}): boolean => {
+    (changes: ViewerChange[], options: DispatchOptions = {}): boolean => {
       if (changes.length === 0) return true;
       const current = configRef.current;
       const isControlled = current.annotation !== undefined;
       let working = docRef.current;
       const inverses: Array<AnnotationChange | null> = [];
       for (const change of changes) {
-        const result = applyChange(working, change, ctx);
+        const result = applyViewerChange(working, change, ctx);
         if (!result.ok) {
           showRefusal(result.refusal);
           return false;
@@ -349,10 +359,15 @@ export function useSegmentAnnotation({
       }
       docRef.current = working;
       let recorded: AnnotationHistoryEntry | null = options.entry ?? null;
-      if (options.record !== false && inverses.every((item) => item !== null)) {
+      if (
+        options.record !== false &&
+        (options.inverse
+          ? options.inverse.length === changes.length
+          : inverses.every((item) => item !== null))
+      ) {
         const entry: AnnotationHistoryEntry = {
           forward: changes,
-          inverse: (inverses as AnnotationChange[]).slice().reverse(),
+          inverse: options.inverse ?? (inverses as AnnotationChange[]).slice().reverse(),
         };
         const now = Date.now();
         const last = lastStepRef.current;
@@ -396,9 +411,11 @@ export function useSegmentAnnotation({
         setPending([...pendingRef.current, ...sent]);
         for (const item of sent) {
           // Display hints stay in the viewer; the host gets its data only.
-          current.annotation!.onChange?.(withoutDisplayHints(item.change), {
-            changeId: item.changeId,
-          });
+          const change = withoutDisplayHints(item.change);
+          const meta = { changeId: item.changeId };
+          // An undone Confirm goes to its own callback: `onChange` keeps the eight host ops.
+          if (change.op === 'unconfirm') current.annotation!.onUnconfirm?.(change, meta);
+          else current.annotation!.onChange?.(change, meta);
         }
       } else {
         setLocalDoc(working);
@@ -778,29 +795,54 @@ export function useSegmentAnnotation({
 
   const confirmIds = useCallback(
     (ids: ReadonlyArray<{ episodeIndex: number; id: string }>) => {
-      if (!canEdit || ids.length === 0) return false;
+      if (!canEdit || !segmentReview || ids.length === 0) return false;
       const byEpisode = new Map<number, string[]>();
       for (const { episodeIndex, id } of ids) {
         byEpisode.set(episodeIndex, [...(byEpisode.get(episodeIndex) ?? []), id]);
       }
-      return dispatch(
-        Array.from(byEpisode, ([episodeIndex, list]) => ({
-          op: 'confirm' as const,
-          episodeIndex,
-          ids: list,
-        })),
-        {
+      const changes = Array.from(byEpisode, ([episodeIndex, list]) => ({
+        op: 'confirm' as const,
+        episodeIndex,
+        ids: list,
+      }));
+      if (!undoConfirm) {
+        return dispatch(changes, {
           record: false,
           notice: { key: 'segments.notice.confirmed', values: { count: ids.length } },
+        });
+      }
+      // Undo puts back to review only the segments this Confirm confirmed.
+      const inverse = changes
+        .map((change) => ({
+          op: 'unconfirm' as const,
+          episodeIndex: change.episodeIndex,
+          ids: change.ids.filter(
+            (id) => findSegment(docRef.current, id)?.segment.review === 'to_review',
+          ),
+        }))
+        .reverse();
+      if (inverse.some((change) => change.ids.length === 0)) {
+        // Nothing (of some episode) to confirm: not a step of its own.
+        return dispatch(changes, {
+          record: false,
+          notice: { key: 'segments.notice.confirmedUndoable', values: { count: ids.length } },
+        });
+      }
+      return dispatch(changes, {
+        inverse,
+        notice: {
+          key: 'segments.notice.confirmedUndoable',
+          values: { count: ids.length },
+          undo: true,
         },
-      );
+      });
     },
-    [canEdit, dispatch],
+    [canEdit, dispatch, segmentReview, undoConfirm],
   );
 
   /** A: confirm the selected segment. The same rule as Confirm all: only a to-review one, never an excluded one. */
   const confirmSelected = useCallback(() => {
-    if (!canEdit) return false;
+    if (!canEdit || !segmentReview) return false;
     const found = requireSelected();
     if (!found) return false;
     const display = segmentReviewDisplay(found.segment);
@@ -821,7 +863,9 @@ export function useSegmentAnnotation({
         markersOfEpisode(configRef.current.markers, item.episodeIndex),
       ),
     );
-    const confirmed = { key: 'segments.notice.confirmed', values: { count: 1 } };
+    const confirmed = undoConfirm
+      ? { key: 'segments.notice.confirmedUndoable', values: { count: 1 }, undo: true }
+      : { key: 'segments.notice.confirmed', values: { count: 1 } };
     if (!next) {
       publishNotice({
         tone: 'info',
@@ -850,8 +894,10 @@ export function useSegmentAnnotation({
     publishNotice,
     requireSelected,
     segmentOrder,
+    segmentReview,
     selectSegment,
     showNotice,
+    undoConfirm,
   ]);
 
   const setFieldValue = useCallback(
@@ -1033,7 +1079,14 @@ export function useSegmentAnnotation({
     () => segmentFilterCounts(episodeSegments, episodeMarkers),
     [episodeMarkers, episodeSegments],
   );
-  const offeredFilters = useMemo(() => offeredSegmentFilters(filterCounts), [filterCounts]);
+  const offeredFilters = useMemo(
+    () =>
+      // Without the review UI there is nothing to review: no To review filter.
+      offeredSegmentFilters(filterCounts).filter(
+        (option) => segmentReview || option !== 'to_review',
+      ),
+    [filterCounts, segmentReview],
+  );
   /**
    * The filter in effect: the one value the list and Shift+A read. A filter
    * that is no longer offered (Issues once no segment, or every one, has an
@@ -1048,14 +1101,14 @@ export function useSegmentAnnotation({
   /** To-review segments of the selected episode that the filter in effect shows (Shift+A). */
   const toReviewInView = useMemo(
     () =>
-      selectedEpisodeIndex == null
+      selectedEpisodeIndex == null || !segmentReview
         ? []
         : episodeSegments
             .filter((segment) => !segment.readOnly)
             .filter((segment) => matchesSegmentFilter(segment, 'to_review', episodeMarkers))
             .filter((segment) => matchesSegmentFilter(segment, effectiveFilter, episodeMarkers))
             .map((segment) => ({ episodeIndex: selectedEpisodeIndex, id: segment.id })),
-    [effectiveFilter, episodeMarkers, episodeSegments, selectedEpisodeIndex],
+    [effectiveFilter, episodeMarkers, episodeSegments, segmentReview, selectedEpisodeIndex],
   );
   const shownSaveState = saveState ?? null;
   /**
@@ -1091,6 +1144,10 @@ export function useSegmentAnnotation({
       keyMarkerRow,
       stepMarker,
       readOnly,
+      /** The segment review UI and keys are shown (`segmentReview`). */
+      segmentReview,
+      /** A Confirm is an undo step (the host passes `annotation.onUnconfirm`). */
+      undoConfirm,
       fields: resolvedFields,
       active,
       saveState: shownSaveState,
@@ -1158,6 +1215,8 @@ export function useSegmentAnnotation({
       keyMarkerRow,
       stepMarker,
       readOnly,
+      segmentReview,
+      undoConfirm,
       resolvedFields,
       active,
       shownSaveState,

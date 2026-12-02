@@ -7,6 +7,7 @@ import type {
   AnnotationChange,
   AnnotationDocument,
   AnnotationField,
+  AnnotationUnconfirm,
   ReviewState,
   Segment,
 } from '../../core/annotation/types';
@@ -60,6 +61,15 @@ export interface LeRobotAnnotationProps {
   canDelete?: (segment: Segment) => boolean;
   /** Review state of a segment a person creates. @defaultValue 'confirmed' */
   newSegmentReview?: ReviewState;
+  /**
+   * Makes a Confirm (`A`, Confirm, Confirm all) an undo step. Undo (Ctrl/⌘+Z,
+   * the Undo button) calls this with `{ op: 'unconfirm', episodeIndex, ids }`
+   * (the segments that Confirm confirmed); the host applies it like a change
+   * (`applyChange` does), persists it and passes the new `value` back, or
+   * refuses it by `changeId` through `saveState`. Redo sends the `confirm` to
+   * `onChange` again. Without it, a Confirm cannot be undone, as before.
+   */
+  onUnconfirm?: (change: AnnotationUnconfirm, meta: AnnotationChangeMeta) => void;
 }
 
 /** Segment editing configuration pushed by the viewer into the data provider. */
@@ -70,4 +80,6 @@ export interface AnnotationConfig {
   markers?: readonly TimelineMarker[];
   markerLanes?: readonly TimelineMarkerLane[];
   overlaySegments?: readonly OverlaySegmentGroup[];
+  /** Segment review UI and keys (`segmentReview` prop). @defaultValue true */
+  segmentReview?: boolean;
 }

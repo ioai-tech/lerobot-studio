@@ -8,10 +8,16 @@ import React, {
   useState,
 } from 'react';
 import { DockviewReact } from 'dockview-react';
-import type { DockviewReadyEvent, IDockviewPanelProps, DockviewApi } from 'dockview-react';
+import type {
+  DockviewReadyEvent,
+  IDockviewPanelProps,
+  DockviewApi,
+  DockviewMessages,
+} from 'dockview-react';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLeRobotData } from '../contexts/LeRobotContext';
+import { StackedDockContext } from '../contexts/StackedDockContext';
 import type { LeRobotFeature } from '@/core';
 import 'dockview-react/dist/styles/dockview.css';
 import { VideoPanel, ImagePanel, ChartPanel, RawPanel, PanelErrorBoundary } from './panels';
@@ -96,8 +102,13 @@ export const DockviewLayout: React.FC = () => {
   const info = layoutInfoRef.current;
   const dockviewRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ width: 0, height: 0 });
+  /** Set while a stacked viewer scrolls (`stackedLayout="scroll"`): one column, panels this tall. */
+  const scrollDock = useContext(StackedDockContext);
   // Narrow containers (embedded viewers on phones) get a single stacked column.
-  const stacked = isStackedPanelsWidth(box.width);
+  const stacked = scrollDock !== null || isStackedPanelsWidth(box.width);
+  const stackedPanelHeight = scrollDock
+    ? Math.max(STACKED_PANEL_MIN_HEIGHT_PX, scrollDock.panelHeight)
+    : STACKED_PANEL_MIN_HEIGHT_PX;
   const measured = box.width > 0;
   const [panelCount, setPanelCount] = useState(0);
 
@@ -379,6 +390,20 @@ export const DockviewLayout: React.FC = () => {
     applyLayoutSizes(api);
   }, [info, t, maxPerRow, stacked, measured]);
 
+  /** Screen-reader announcements of panel changes, in the viewer's language. */
+  const announcements = useMemo<Partial<DockviewMessages>>(
+    () => ({
+      panelOpened: (title) => t('viewer.announce.panelOpened', { title }),
+      panelClosed: (title) => t('viewer.announce.panelClosed', { title }),
+      groupMaximized: (title) => t('viewer.announce.groupMaximized', { title }),
+      groupRestored: (title) => t('viewer.announce.groupRestored', { title }),
+      groupFloated: (title) => t('viewer.announce.groupFloated', { title }),
+      groupDocked: (title) => t('viewer.announce.groupDocked', { title }),
+      groupPoppedOut: (title) => t('viewer.announce.groupPoppedOut', { title }),
+    }),
+    [t],
+  );
+
   const onReady = (event: DockviewReadyEvent) => {
     const { api } = event;
     apiRef.current = api;
@@ -405,7 +430,7 @@ export const DockviewLayout: React.FC = () => {
           className="w-full"
           style={{
             height: stacked
-              ? `max(100%, ${Math.max(panelCount, 1) * STACKED_PANEL_MIN_HEIGHT_PX}px)`
+              ? `max(100%, ${Math.max(panelCount, 1) * stackedPanelHeight}px)`
               : '100%',
           }}
         >
@@ -416,6 +441,7 @@ export const DockviewLayout: React.FC = () => {
             singleTabMode="fullwidth"
             /** 关闭标签栏溢出下拉（长标题时否则会遮挡 PanelTitle 右侧操作区） */
             disableTabsOverflowList
+            messages={announcements}
             onReady={onReady}
             className={resolvedTheme === 'dark' ? 'dockview-theme-dark' : 'dockview-theme-light'}
           />

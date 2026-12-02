@@ -173,7 +173,31 @@ export interface LeRobotViewerProps {
   onSelectionChange?: (selection: LeRobotSelection) => void;
   /** Host design tokens on the viewer root; light / dark still follows `theme`. */
   themeTokens?: LeRobotThemeTokens;
+  /**
+   * The segment review UI: each segment's review state (To review /
+   * Confirmed), review progress, the To review filter, Confirm and Confirm
+   * all with their keys (`A`, `Shift+A`) and the Confirm all dialog. `false`
+   * removes all of it, for a host that reviews elsewhere (for example a
+   * verdict on the whole recording): segments are still listed, selected and
+   * edited, `confirm` is never sent, and `A` / `Shift+A` are left to the page.
+   * An excluded segment still shows as excluded.
+   * @defaultValue true
+   */
+  segmentReview?: boolean;
+  /**
+   * How a narrow viewer (stacked: the episode list under the player) shares
+   * its height. `fit`: everything fits the viewer's box, and the camera panels
+   * get the height the playback bar and episode list leave. `scroll`: the
+   * camera panels are as tall as the first camera at the full width (its
+   * aspect ratio, plus its title), the playback bar and the episode list
+   * follow below at their own height, and the viewer scrolls.
+   * @defaultValue 'fit'
+   */
+  stackedLayout?: LeRobotStackedLayout;
 }
+
+/** How a narrow (stacked) viewer shares its height; see `LeRobotViewerProps.stackedLayout`. */
+export type LeRobotStackedLayout = 'fit' | 'scroll';
 
 /** Viewer without the provider wrapper; render inside `LeRobotStudioProvider`. */
 export function LeRobotViewerContent({
@@ -197,6 +221,8 @@ export function LeRobotViewerContent({
   extensions,
   initialSelection,
   onSelectionChange,
+  segmentReview,
+  stackedLayout = 'fit',
 }: Omit<LeRobotViewerProps, 'theme' | 'language' | 'className' | 'messages' | 'themeTokens'> & {
   showSidebar: boolean;
   showPlaybackBar: boolean;
@@ -219,8 +245,25 @@ export function LeRobotViewerContent({
 
   // Segment configuration lives in the data provider; push the props before paint.
   useLayoutEffect(() => {
-    configure({ annotation, readOnly, fields, markers, markerLanes, overlaySegments });
-  }, [annotation, configure, fields, markerLanes, markers, overlaySegments, readOnly]);
+    configure({
+      annotation,
+      readOnly,
+      fields,
+      markers,
+      markerLanes,
+      overlaySegments,
+      segmentReview,
+    });
+  }, [
+    annotation,
+    configure,
+    fields,
+    markerLanes,
+    markers,
+    overlaySegments,
+    readOnly,
+    segmentReview,
+  ]);
 
   /** Captures the current selection so a swap to the same timeline keeps it. */
   const captureSelectionRef = useRef<() => SelectionCarry | null>(() => null);
@@ -515,6 +558,7 @@ export function LeRobotViewerContent({
           emptyState={emptyState}
           blockingState={offlineWhileOpening ? offlineState : null}
           onRetry={handleRetry}
+          stackedLayout={stackedLayout}
         />
       </LeRobotCameraLabelsContext.Provider>
       <SelectionBridge captureRef={captureSelectionRef} onSelectionChange={onSelectionChange} />
@@ -548,6 +592,8 @@ export const LeRobotViewer: React.FC<LeRobotViewerProps> = ({
   initialSelection,
   onSelectionChange,
   themeTokens,
+  segmentReview,
+  stackedLayout,
 }) => {
   return (
     <LeRobotStudioProvider
@@ -579,6 +625,8 @@ export const LeRobotViewer: React.FC<LeRobotViewerProps> = ({
         extensions={extensions}
         initialSelection={initialSelection}
         onSelectionChange={onSelectionChange}
+        segmentReview={segmentReview}
+        stackedLayout={stackedLayout}
       />
     </LeRobotStudioProvider>
   );

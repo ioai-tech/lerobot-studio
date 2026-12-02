@@ -941,7 +941,8 @@
     "confirmAll": {
       "title": "{count} 件のセグメントを確認しますか？",
       "description": "現在のフィルターの要レビューのセグメントがすべて確認済みになります。確認は元に戻せません。",
-      "confirm": "{count} 件を確認"
+      "confirm": "{count} 件を確認",
+      "descriptionUndoable": "現在のフィルターの要レビューのセグメントがすべて確認済みになります。元に戻す（Ctrl/⌘+Z）で要レビューに戻せます。"
     },
     "save": {
       "idle": "",
@@ -979,7 +980,8 @@
       "subtaskNeedsSegment": "先にセグメントを追加してください。サブタスクはセグメントに属します。",
       "suggestionsApplied": "{count} 件の提案セグメントをレビュー用に追加しました。",
       "excludedNotConfirmed": "除外されたセグメントは確認できません。",
-      "nextToReview": "次の要レビュー：#{{n}}。"
+      "nextToReview": "次の要レビュー：#{{n}}。",
+      "confirmedUndoable": "{count} 件のセグメントを確認しました。"
     },
     "refusal": {
       "EPISODE_UNKNOWN": "このエピソードはデータセットにありません。",
@@ -1010,10 +1012,20 @@
       "frameStep10": "10 フレーム戻る / 進む",
       "firstLast": "最初 / 最後のフレーム"
     },
-    "narrowEditing": "編集にはより広いウィンドウが必要です。再生とセグメント一覧は引き続き使えます。"
+    "narrowEditing": "編集にはより広いウィンドウが必要です。再生とセグメント一覧は引き続き使えます。",
+    "rowPlain": "セグメント {{n}}、{{time}}"
   },
   "viewer": {
-    "regionLabel": "データセットビューアー"
+    "regionLabel": "データセットビューアー",
+    "announce": {
+      "panelOpened": "{{title}}を開きました",
+      "panelClosed": "{{title}}を閉じました",
+      "groupMaximized": "{{title}}を最大化しました",
+      "groupRestored": "{{title}}を元のサイズに戻しました",
+      "groupFloated": "{{title}}をフローティングにしました",
+      "groupDocked": "{{title}}をドッキングしました",
+      "groupPoppedOut": "{{title}}を新しいウィンドウで開きました"
+    }
   },
   "markers": {
     "label": "マーカー",
@@ -1032,7 +1044,8 @@
       "next": "{{label}}：次へ",
       "previous": "{{label}}：前へ",
       "keys": "{{label}}：前へ / 次へ"
-    }
+    },
+    "issueLabelCount": "{{label}} ×{{count}}"
   },
   "overlay": {
     "legend": "提案（読み取り専用）",

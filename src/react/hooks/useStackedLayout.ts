@@ -42,3 +42,33 @@ export function useNarrowerThan(ref: RefObject<HTMLElement | null>, px: number):
   }, [ref, px]);
   return narrow;
 }
+
+/**
+ * The observed element's content box (0 × 0 until measured), kept in sync with
+ * a ResizeObserver. `enabled: false` observes nothing (no re-render on resize).
+ */
+export function useElementSize(
+  ref: RefObject<HTMLElement | null>,
+  enabled = true,
+): {
+  width: number;
+  height: number;
+} {
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  useIsomorphicLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || !enabled) return;
+    const update = (width: number, height: number) =>
+      setSize((prev) =>
+        prev.width === Math.round(width) && prev.height === Math.round(height)
+          ? prev
+          : { width: Math.round(width), height: Math.round(height) },
+      );
+    update(el.clientWidth, el.clientHeight);
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => update(el.clientWidth, el.clientHeight));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref, enabled]);
+  return size;
+}

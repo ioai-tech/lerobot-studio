@@ -192,10 +192,12 @@ async function openConsumer(browser, url, { label, wasmPath }) {
 }
 
 function runtimeExportsFromApiReport(report) {
-  return Array.from(
+  // An overloaded function is listed once per signature; it is one runtime export.
+  const names = Array.from(
     report.matchAll(/^export (?:abstract )?(?:class|const|enum|function|namespace|var) ([\w$]+)/gm),
     (match) => match[1],
-  ).sort();
+  );
+  return [...new Set(names)].sort();
 }
 
 async function serve(directory, mountPath = '/') {
@@ -360,14 +362,19 @@ try {
   await writeFile(
     path.join(tempDir, 'index.ts'),
     [
-      "import { LeRobotViewer, createArchiveDataSourceFromFile, createArchiveDataSourceFromUrl, createRemoteManifestDataSource } from '@ioai/lerobot-studio';",
-      "import type { DataSource, LeRobotViewerProps, RemoteFileEntry } from '@ioai/lerobot-studio';",
+      "import { LeRobotViewer, applyChange, createArchiveDataSourceFromFile, createArchiveDataSourceFromUrl, createRemoteManifestDataSource } from '@ioai/lerobot-studio';",
+      "import type { AnnotationChange, ApplyChangeResult, DataSource, LeRobotViewerProps, RemoteFileEntry } from '@ioai/lerobot-studio';",
       'const source: DataSource | null = null;',
       "const props: LeRobotViewerProps = { dataSource: 'https://example.com/dataset.zip' };",
       'const files: RemoteFileEntry[] = [];',
+      // `applyChange` is overloaded since 1.8; what `typeof applyChange` names stays 1.7's.
+      'const applied: ApplyChangeResult = null as unknown as ReturnType<typeof applyChange>;',
+      'const applyInput: AnnotationChange = null as unknown as Parameters<typeof applyChange>[1];',
       'void source;',
       'void props;',
       'void files;',
+      'void applied;',
+      'void applyInput;',
       'void LeRobotViewer;',
       'void createArchiveDataSourceFromFile;',
       'void createArchiveDataSourceFromUrl;',

@@ -34,7 +34,9 @@ function ShortcutSheet() {
           },
         ]
       : []),
-    ...SEGMENT_SHORTCUTS.filter((item) => segments.canEdit || !item.edit).map((item) => ({
+    ...SEGMENT_SHORTCUTS.filter(
+      (item) => (segments.canEdit || !item.edit) && (segments.segmentReview || !item.review),
+    ).map((item) => ({
       keys: item.keys.join(' / '),
       label: t(`segments.actions.${item.id}`),
       edit: item.edit,
@@ -91,7 +93,13 @@ function ConfirmAllDialog() {
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{t('segments.confirmAll.title', { count })}</DialogTitle>
-          <DialogDescription>{t('segments.confirmAll.description')}</DialogDescription>
+          <DialogDescription>
+            {t(
+              segments.undoConfirm
+                ? 'segments.confirmAll.descriptionUndoable'
+                : 'segments.confirmAll.description',
+            )}
+          </DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button variant="outline" onClick={() => segments.setConfirmAllOpen(false)}>
@@ -113,10 +121,11 @@ function ConfirmAllDialog() {
 }
 
 export function SegmentDialogs() {
+  const { segmentReview } = useLeRobotSegments();
   return (
     <>
       <ShortcutSheet />
-      <ConfirmAllDialog />
+      {segmentReview ? <ConfirmAllDialog /> : null}
     </>
   );
 }

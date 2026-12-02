@@ -1,6 +1,12 @@
 import { expect } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import type { AnnotationChange, AnnotationDocument, AnnotationField, Segment } from '@/core';
+import type {
+  AnnotationChange,
+  AnnotationDocument,
+  AnnotationField,
+  AnnotationUnconfirm,
+  Segment,
+} from '@/core';
 import { expectNoBlockingA11yViolations } from './a11y';
 
 /** Shared helpers of the segment browser tests (the host component is `SegmentHost.tsx`). */
@@ -45,7 +51,10 @@ export function seg(
 }
 
 export type HostLog = {
-  changes: AnnotationChange[];
+  /** Every change the host received (`unconfirm` through `onUnconfirm`), in order. */
+  changes: Array<AnnotationChange | AnnotationUnconfirm>;
+  /** How many changes arrived through `annotation.onUnconfirm`. */
+  unconfirmCalls?: number;
   value: () => AnnotationDocument;
   /** Replace the host value (another writer saved). */
   setValue?: (doc: AnnotationDocument) => void;
