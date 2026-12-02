@@ -111,7 +111,8 @@ export function ViewerLayout({
   const narrow = useNarrowerThan(layoutRef, EDITING_MIN_WIDTH_PX);
   const { setNarrow, active: segmentsActive } = useLeRobotSegments();
   useEffect(() => setNarrow(narrow), [narrow, setNarrow]);
-  const layoutBox = useElementSize(layoutRef);
+  // Only the scroll layout sizes from the box: the default never re-renders on resize for it.
+  const layoutBox = useElementSize(layoutRef, stackedLayout === 'scroll');
   /**
    * `stackedLayout="scroll"` on a stacked viewer showing a dataset: the panels
    * are as tall as the first camera at the full width (plus its title), the
