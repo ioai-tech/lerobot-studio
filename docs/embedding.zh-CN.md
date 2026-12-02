@@ -519,7 +519,7 @@ const LeRobotViewer = dynamic(
 | `initialSelection`         | 打开时定位到某个 episode、分段和时间（只应用一次）                         |
 | `onSelectionChange`        | 跟随 episode、分段和时间，见[选择](#selection-and-deep-links)              |
 | `themeTokens`              | 在查看器根元素上设置宿主的颜色、圆角和字体                                 |
-| `segmentReview`            | 设为 `false` 移除分段审核界面及其快捷键，见 [API](./api.zh-CN.md)          |
+| `segmentReview`            | 设为 `false` 移除分段审核界面及其快捷键，见 [API](./api)                   |
 | `stackedLayout`            | `fit`（默认）或 `scroll`：窄查看器如何分配高度，见[布局](#layout)          |
 
 `onExport` 只是回调，不包含独立应用中的导出引擎。
