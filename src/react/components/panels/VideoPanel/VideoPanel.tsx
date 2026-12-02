@@ -247,9 +247,11 @@ const VideoPanelContent: React.FC<VideoPanelProps> = ({ params }) => {
      * without it (data arriving after a seek, play, a reload that went back
      * to a frame it had): whenever it reports one, the camera shows it and
      * the waiting text goes (walk W2c V-01: "Waiting for video file…" stayed
-     * on cameras that showed their video).
+     * on cameras that showed their video). A load that failed keeps its error
+     * shown (as before) until a new load starts or `loadeddata` comes.
      */
     const onFrameAvailable = () => {
+      if (failedRef.current) return;
       if (video.readyState < 2 || !video.getAttribute('src') || !sourceRef.current) return;
       setHasVideo(true);
       setIsInitialLoading(false);
