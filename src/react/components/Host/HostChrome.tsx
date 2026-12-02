@@ -140,12 +140,12 @@ function Notice({ notice }: { notice: LeRobotNotice }) {
       role={notice.severity === 'error' ? 'alert' : 'status'}
       data-host-notice={notice.id}
       className={cn(
-        'flex min-w-0 flex-col gap-1 rounded-md border px-2 py-1.5 text-xs',
+        'flex min-w-0 flex-col gap-1 rounded-md border px-2 py-1.5 text-[11px] leading-snug',
         notice.severity === 'error'
           ? 'border-destructive/40 bg-destructive/5 text-destructive'
           : notice.severity === 'warn'
             ? 'border-amber-500/40 bg-amber-500/5 text-amber-800 dark:text-amber-300'
-            : 'border-border bg-muted/30 text-foreground',
+            : 'border-border/80 bg-muted/30 text-foreground',
       )}
     >
       {/* The action sits under the text, so a narrow sidebar never squeezes the text
@@ -241,7 +241,12 @@ export function HostChrome({
         </div>
       ) : null}
       {notices.length > 0 ? (
-        <div className="flex min-w-0 flex-col gap-1.5">
+        <div
+          className={cn(
+            'flex min-w-0 flex-col gap-1',
+            notices.length > 2 && 'max-h-40 overflow-y-auto pr-0.5',
+          )}
+        >
           {notices.map(({ key, notice }) => (
             <Notice key={key} notice={notice} />
           ))}

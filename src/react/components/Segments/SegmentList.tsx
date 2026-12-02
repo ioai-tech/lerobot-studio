@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, Ban, CircleDot, CircleCheck, Lock } from 'lucide-react';
+import { AlertTriangle, Ban, CircleDot, CircleCheck, Lock, Plus } from 'lucide-react';
 import {
   frameToInTime,
   frameToOutTime,
@@ -12,11 +12,13 @@ import {
   reviewProgress,
   type SegmentFilter,
 } from '@/core';
-import { cn } from '@/ui';
+import { Button, cn, Tooltip, TooltipContent, TooltipTrigger } from '@/ui';
 import { useLeRobotData, useLeRobotSegments } from '../../contexts/LeRobotContext';
 import { onRadioGroupKeyDown, radioTabIndex } from './radioGroup';
 import { REVIEW_TEXT, shownReviewDisplay } from './reviewDisplay';
 import { useOriginText } from './annotationText';
+import { shortcutKeys } from '../../hooks/segmentShortcuts';
+import { ariaKeyShortcuts } from '../../hooks/formatShortcut';
 
 const FILTER_KEYS: Record<SegmentFilter, string> = {
   all: 'segments.filter.all',
@@ -28,11 +30,12 @@ const FILTER_KEYS: Record<SegmentFilter, string> = {
 export function SegmentProgress() {
   const { t } = useTranslation();
   const { doc, segmentReview } = useLeRobotSegments();
+  if (!segmentReview) return null;
   const { confirmed, total, excluded } = reviewProgress(doc);
-  if (!segmentReview || (total === 0 && excluded === 0)) return null;
+  if (total === 0 && excluded === 0) return null;
   return (
     <div className="flex min-w-0 items-center gap-2" data-testid="lerobot-segment-progress">
-      <span className="shrink-0 text-xs text-muted-foreground">
+      <span className="shrink-0 text-[11px] text-muted-foreground">
         {t('segments.progress', { confirmed, total })}
         {excluded > 0 ? ` · ${t('segments.progressExcluded', { count: excluded })}` : ''}
       </span>
@@ -45,7 +48,7 @@ export function SegmentProgress() {
         aria-valuenow={confirmed}
       >
         <div
-          className="h-full rounded-full bg-primary"
+          className="h-full rounded-full bg-primary transition-[width]"
           style={{ width: `${total > 0 ? (confirmed / total) * 100 : 0}%` }}
         />
       </div>
@@ -73,18 +76,13 @@ export const SegmentList: React.FC<{ episodeIndex: number; showTitle?: boolean }
   );
   const { markersOf } = segments;
   const episodeMarkers = useMemo(() => markersOf(episodeIndex), [episodeIndex, markersOf]);
-  // The list is shown for the selected episode: the hook's filter in effect, counts and
-  // offered filters (Issues only when it narrows the list, H-1712) are that episode's.
   const { filter, filterCounts: counts, offeredFilters: offered } = segments;
   const visible = all
     .map((segment, index) => ({ segment, number: index + 1 }))
     .filter(({ segment }) => matchesSegmentFilter(segment, filter, episodeMarkers));
   const listRef = useRef<HTMLUListElement>(null);
   const { selectedSegmentId } = segments;
-  // The selected row stays in view, and focus and selection never disagree
-  // (F-18): when the selection moves (J / K, a confirm that goes on to the next
-  // row) while another row of this list has focus, focus moves to the selected
-  // row. Focus anywhere else is never taken.
+
   useEffect(() => {
     const list = listRef.current;
     if (!list || !selectedSegmentId) return;
@@ -96,25 +94,61 @@ export const SegmentList: React.FC<{ episodeIndex: number; showTitle?: boolean }
     if (active instanceof HTMLElement && active !== row && list.contains(active)) {
       row.focus({ preventScroll: true });
     }
-    // Scroll the list only, never the host page around the viewer.
     const rowBox = row.getBoundingClientRect();
     const listBox = list.getBoundingClientRect();
     if (rowBox.top < listBox.top) list.scrollTop -= listBox.top - rowBox.top;
     else if (rowBox.bottom > listBox.bottom) list.scrollTop += rowBox.bottom - listBox.bottom;
   }, [selectedSegmentId]);
 
+  const newKeys = shortcutKeys('new');
+
   return (
     <section
-      className="flex min-h-0 min-w-0 flex-col"
+      className="flex min-h-0 min-w-0 flex-1 flex-col"
       aria-label={t('segments.title')}
       data-testid="lerobot-segment-list"
     >
-      <div className="shrink-0 space-y-2 px-3 py-2">
+      <div className="shrink-0 space-y-1.5 px-3 py-2">
         {showTitle ? (
-          <h3 className="text-sm font-medium text-foreground">{t('segments.title')}</h3>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <h3 className="truncate text-xs font-semibold tracking-tight text-foreground">
+                {t('segments.title')}
+              </h3>
+              {all.length > 0 ? (
+                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-muted px-1.5 font-mono text-[10px] font-medium tabular-nums text-muted-foreground">
+                  {all.length}
+                </span>
+              ) : null}
+            </div>
+            {segments.canEdit ? (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="ghost"
+                      className="h-6 w-6 shrink-0 px-0 has-[>svg]:px-0 text-muted-foreground hover:text-foreground"
+                      onClick={segments.createAtPlayhead}
+                      aria-label={t('segments.actions.new')}
+                      aria-keyshortcuts={ariaKeyShortcuts(newKeys)}
+                    />
+                  }
+                >
+                  <Plus className="size-3.5" />
+                </TooltipTrigger>
+                <TooltipContent side="right" className="flex items-center">
+                  <span>{t('segments.actions.new')}</span>
+                  <kbd className="ml-2 inline-flex h-4 min-w-4 items-center justify-center rounded border border-border/50 bg-background/15 px-1 font-mono text-[10px] leading-none">
+                    {newKeys}
+                  </kbd>
+                </TooltipContent>
+              </Tooltip>
+            ) : null}
+          </div>
         ) : null}
         <SegmentProgress />
-        {/* One filter left (no review UI, no Issues to narrow to) is no choice: none shown. */}
         {all.length > 0 && offered.length > 1 ? (
           <div
             role="radiogroup"
@@ -130,9 +164,9 @@ export const SegmentList: React.FC<{ episodeIndex: number; showTitle?: boolean }
                 aria-checked={filter === option}
                 tabIndex={radioTabIndex(filter === option, index, true)}
                 className={cn(
-                  'h-6 rounded-md border px-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+                  'h-6 rounded-md border px-2 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
                   filter === option
-                    ? 'border-primary bg-primary/10 text-foreground'
+                    ? 'border-primary/60 bg-primary/10 text-foreground'
                     : 'border-transparent text-muted-foreground hover:bg-accent hover:text-foreground',
                 )}
                 onClick={() => segments.setFilter(option)}
@@ -144,7 +178,7 @@ export const SegmentList: React.FC<{ episodeIndex: number; showTitle?: boolean }
         ) : null}
       </div>
       {all.length === 0 ? (
-        <p className="px-3 pb-3 text-xs text-muted-foreground">
+        <p className="px-3 pb-3 text-xs leading-relaxed text-muted-foreground">
           {segments.canEdit ? t('segments.empty') : t('segments.emptyReadOnly')}
         </p>
       ) : visible.length === 0 ? (
@@ -152,7 +186,7 @@ export const SegmentList: React.FC<{ episodeIndex: number; showTitle?: boolean }
       ) : (
         <ul
           ref={listRef}
-          className="min-h-0 overflow-y-auto pb-1"
+          className="min-h-0 flex-1 overflow-y-auto pb-1.5"
           aria-label={t('segments.title')}
           data-focus-group=""
         >
@@ -163,16 +197,11 @@ export const SegmentList: React.FC<{ episodeIndex: number; showTitle?: boolean }
             const time = `${frameToInTime(segment.startFrame, fps)}–${frameToOutTime(segment.endFrame, fps)}`;
             const reviewText = display ? t(REVIEW_TEXT[display]) : null;
             const markerIssues = segmentIssueMarkers(segment, episodeMarkers);
-            // A check with several spans on the segment is named once (×n).
             const issueLabels = markerLabelCounts(markerIssues).map(({ label, count }) =>
               count > 1 ? t('markers.issueLabelCount', { label, count }) : label,
             );
-            // Who suggested it matters until a person confirmed it; then the
-            // row no longer repeats it (the details keep it). Without the
-            // review UI the row never names it either.
             const origin =
               display === 'confirmed' || display === null ? null : originText(segment.origin);
-            // The row's label hides its content, so the badges are its description.
             const statusId = segment.status ? `${listId}-status-${number}` : null;
             const issuesId = markerIssues.length > 0 ? `${listId}-issues-${number}` : null;
             const describedBy = [statusId, issuesId].filter(Boolean).join(' ') || undefined;
@@ -181,7 +210,7 @@ export const SegmentList: React.FC<{ episodeIndex: number; showTitle?: boolean }
                 <button
                   type="button"
                   className={cn(
-                    'flex w-full min-w-0 flex-col gap-0.5 border-l-2 px-3 py-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60',
+                    'flex w-full min-w-0 flex-col gap-0.5 border-l-2 px-3 py-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60',
                     selected
                       ? 'border-primary bg-background text-foreground ring-1 ring-inset ring-border'
                       : 'border-transparent text-muted-foreground hover:bg-accent/50 hover:text-foreground',
@@ -207,27 +236,23 @@ export const SegmentList: React.FC<{ episodeIndex: number; showTitle?: boolean }
                       <CircleDot className="h-3.5 w-3.5 shrink-0 text-amber-500" aria-hidden />
                     ) : display === 'confirmed' ? (
                       <CircleCheck className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden />
-                    ) : (
-                      // No review state: the row keeps its indent, with no mark.
-                      <span className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                    )}
-                    <span className="font-mono">#{number}</span>
-                    <span className="font-mono tabular-nums">{time}</span>
+                    ) : null}
+                    <span className="font-mono font-semibold text-foreground/90">#{number}</span>
+                    <span className="font-mono text-[11px] tabular-nums">{time}</span>
                     {segment.readOnly ? (
                       <Lock className="h-3 w-3 shrink-0" aria-label={t('segments.readOnly')} />
                     ) : null}
                   </span>
                   <span
                     className={cn(
-                      'truncate pl-5 text-xs',
+                      'truncate text-xs',
+                      display && 'pl-5',
                       display === 'excluded'
                         ? 'text-muted-foreground line-through'
                         : 'text-foreground/90',
                     )}
                   >
                     {segment.task || (
-                      // The host's hint (e.g. the task in another language) is
-                      // display only, muted like the inherited-task copy it replaces.
                       <span
                         className="text-muted-foreground"
                         data-task-hint={hint ? '' : undefined}
@@ -238,8 +263,10 @@ export const SegmentList: React.FC<{ episodeIndex: number; showTitle?: boolean }
                   </span>
                   {display === 'excluded' || origin || segment.status || markerIssues.length > 0 ? (
                     <span
-                      // Each badge stays on one line; a narrow row wraps whole badges (s10 F-27).
-                      className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 pl-5 text-[10px] text-muted-foreground [&>*]:whitespace-nowrap"
+                      className={cn(
+                        'flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-muted-foreground [&>*]:whitespace-nowrap',
+                        display && 'pl-5',
+                      )}
                       data-testid="lerobot-segment-row-badges"
                     >
                       {display === 'excluded' ? (
@@ -270,9 +297,7 @@ export const SegmentList: React.FC<{ episodeIndex: number; showTitle?: boolean }
                           <AlertTriangle className="h-3 w-3" aria-hidden />
                           {t('markers.issueCount', { count: markerIssues.length })}
                           <span className="sr-only">
-                            {t('markers.issueList', {
-                              labels: issueLabels.join(', '),
-                            })}
+                            {t('markers.issueList', { labels: issueLabels.join(', ') })}
                           </span>
                         </span>
                       ) : null}

@@ -154,8 +154,8 @@ export function ViewerLayout({
     <ResizableSidebar
       key="sidebar"
       orientation={stacked ? 'vertical' : 'horizontal'}
-      defaultWidth={256}
-      minWidth={200}
+      defaultWidth={264}
+      minWidth={210}
       maxWidth={600}
       handleLabel={t('sidebar.resizeHandle')}
       className="min-w-0 overflow-hidden"
@@ -249,7 +249,7 @@ export function ViewerLayout({
       {hostChrome && hasData && !shouldShowSidebar ? (
         <div className="shrink-0 border-t border-border/50">{hostChrome}</div>
       ) : null}
-      {showPlaybackBar && hasData && <PlaybackBar />}
+      {showPlaybackBar && hasData && <PlaybackBar hasSidebar={shouldShowSidebar} />}
     </div>
   );
 

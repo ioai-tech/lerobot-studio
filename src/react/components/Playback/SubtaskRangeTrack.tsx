@@ -9,6 +9,7 @@ import {
   frameAtFraction,
   frameRangeFractions,
   frameRangeStyle,
+  frameStartFraction,
   resizeSubtaskClipEdge,
 } from '@/core';
 import { cn } from '@/ui';
@@ -39,6 +40,10 @@ export interface SubtaskRangeTrackProps {
   knownLabels: string[];
   totalFrames: number;
   editable: boolean;
+  /** Frame where the user started marking a subtask (`Shift+[`), before ending it. */
+  subtaskStartFrame?: number | null;
+  /** Render the empty track even when there are no subtasks yet (standalone pause-to-label). */
+  showEmptyTrack?: boolean;
   pendingRange?: PendingSubtaskRange | null;
   onJump: (frameIndex: number) => void;
   onCommit: (segments: SubtaskSegment[]) => void;
@@ -52,6 +57,8 @@ export const SubtaskRangeTrack: React.FC<SubtaskRangeTrackProps> = ({
   knownLabels,
   totalFrames,
   editable,
+  subtaskStartFrame = null,
+  showEmptyTrack = false,
   pendingRange = null,
   onJump,
   onCommit,
@@ -123,14 +130,16 @@ export const SubtaskRangeTrack: React.FC<SubtaskRangeTrackProps> = ({
     [onJump, totalFrames],
   );
 
-  if (totalFrames <= 1 || (!editable && lane.length === 0)) return null;
+  const hasContent = visible.length > 0 || pendingRange != null || subtaskStartFrame != null;
+  if (totalFrames <= 1) return null;
+  if (!hasContent && !(editable && showEmptyTrack)) return null;
 
   return (
     <div
       ref={trackRef}
       className={cn(
-        'relative flex h-4 w-full overflow-visible rounded-md bg-muted/80',
-        editable && 'ring-1 ring-border',
+        'relative flex h-4 w-full overflow-visible rounded bg-muted/50',
+        editable && 'ring-1 ring-inset ring-border/60',
       )}
       role="list"
       aria-label={t('subtask.rangeTrack', 'Subtasks')}
@@ -148,16 +157,13 @@ export const SubtaskRangeTrack: React.FC<SubtaskRangeTrackProps> = ({
             key={`${item.kind}-${item.startFrame}-${item.endFrame}`}
             role="listitem"
             className={cn(
-              'relative h-full min-w-0',
-              isSegment ? 'group text-white' : 'bg-[length:8px_8px]',
+              'relative h-full min-w-0 first:rounded-l last:rounded-r',
+              isSegment ? 'group text-white' : 'bg-transparent transition-colors hover:bg-muted/80',
               editable && !isSegment && onFillGap && 'cursor-pointer',
             )}
             style={{
               width: `${width}%`,
               backgroundColor: isSegment ? color : undefined,
-              backgroundImage: isSegment
-                ? undefined
-                : 'repeating-linear-gradient(135deg, rgba(100,116,139,0.28) 0 4px, transparent 4px 8px)',
             }}
             title={
               isSegment
@@ -183,7 +189,7 @@ export const SubtaskRangeTrack: React.FC<SubtaskRangeTrackProps> = ({
             {isSegment ? (
               <span
                 className={cn(
-                  'pointer-events-none block truncate px-1 text-[10px] leading-4',
+                  'pointer-events-none block truncate px-1.5 text-[10px] leading-4 font-medium',
                   hint && 'italic opacity-75',
                 )}
                 data-label-hint={hint ? '' : undefined}
@@ -195,7 +201,7 @@ export const SubtaskRangeTrack: React.FC<SubtaskRangeTrackProps> = ({
               <button
                 type="button"
                 title={t('common.delete', 'Delete')}
-                className="absolute top-0 right-0.5 z-20 flex h-3 w-3 items-center justify-center rounded-sm bg-black/40 text-white opacity-0 group-hover:opacity-100"
+                className="absolute top-0.5 right-0.5 z-20 flex h-3 w-3 items-center justify-center rounded-sm bg-black/45 text-white opacity-0 transition-opacity group-hover:opacity-100"
                 onClick={(event) => {
                   event.stopPropagation();
                   onDelete(item.index);
@@ -225,6 +231,18 @@ export const SubtaskRangeTrack: React.FC<SubtaskRangeTrackProps> = ({
           </div>
         );
       })}
+      {subtaskStartFrame != null && totalFrames > 0 ? (
+        <div
+          aria-hidden
+          data-testid="subtask-start-pin"
+          className="pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-primary"
+          style={{
+            left: `${(frameStartFraction(subtaskStartFrame, totalFrames) * 100).toFixed(4)}%`,
+          }}
+        >
+          <span className="absolute -top-0.5 -left-1 h-1.5 w-2.5 rounded-sm bg-primary" />
+        </div>
+      ) : null}
       {pendingRange && totalFrames > 0 ? (
         <div
           className="pointer-events-none absolute inset-y-0 z-[1] rounded-sm bg-primary/35 ring-1 ring-primary/70"

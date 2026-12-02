@@ -142,7 +142,9 @@ describe('browser: segments, review and change ops', () => {
     await selectWithKeys(host, 1);
     const inspector = () => host.querySelector('[data-testid="lerobot-segment-inspector"]')!;
     const confirmButton = () =>
-      inspector().querySelector<HTMLButtonElement>('button[title^="Confirm ("]')!;
+      host.querySelector<HTMLButtonElement>(
+        '[data-testid="lerobot-segment-actions"] button[data-action="confirm"]',
+      )!;
     expect(inspector().textContent).toContain('Excluded');
     expect(inspector().textContent).not.toContain('To review');
     expect(confirmButton().disabled).toBe(true);

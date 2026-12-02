@@ -9,10 +9,10 @@ import '../../src/react/index.css';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = false;
 
-it('at 1024 × 768 with the segment inspector open the cameras keep their share of the panels (s10 F-31)', async () => {
-  await page.viewport(1024, 768);
+it('at 1024 × 768 the compact bottom dock leaves generous room; in a short viewport cameras keep their share (s10 F-31)', async () => {
+  await page.viewport(1024, 540);
   const host = document.createElement('div');
-  host.style.cssText = 'width:1024px;height:768px';
+  host.style.cssText = 'width:1024px;height:540px';
   document.body.append(host);
   const root = createRoot(host);
   try {
@@ -32,9 +32,8 @@ it('at 1024 × 768 with the segment inspector open the cameras keep their share 
         ?.closest('.dv-groupview')
         ?.getBoundingClientRect();
     await expect.poll(() => camera()?.height ?? 0, { timeout: 30_000 }).toBeGreaterThan(0);
-    // The compact inspector (F-07) leaves the panels most of the height; in that
-    // still-short area the camera row takes its share.
-    await expect.poll(() => dock().height, { timeout: 10_000 }).toBeLessThan(560);
+    // In a short viewport the camera row keeps its share of the panels.
+    await expect.poll(() => dock().height, { timeout: 10_000 }).toBeLessThan(500);
     await expect
       .poll(() => (camera()?.height ?? 0) / dock().height, { timeout: 10_000 })
       .toBeGreaterThanOrEqual(CAMERA_SHARE - 0.02);

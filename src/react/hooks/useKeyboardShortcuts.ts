@@ -207,6 +207,7 @@ export const useKeyboardShortcuts = (
           setPlayingRef.current(false);
           if (beginPendingRangeRef.current(start, frame)) {
             api.setSubtaskStart(null);
+            api.clearNotice();
             setSubtaskDialogOpenRef.current(true);
           } else {
             api.showNotice('segments.notice.subtaskInvalid', undefined, 'error');
@@ -422,7 +423,9 @@ export const useKeyboardShortcuts = (
 
         case 'Escape': {
           if (segmentsRef.current.subtaskStart != null) {
+            e.preventDefault();
             segmentsRef.current.setSubtaskStart(null);
+            segmentsRef.current.clearNotice();
           }
           if (pendingRangeRef.current != null && !subtaskDialogOpenRef.current) {
             e.preventDefault();

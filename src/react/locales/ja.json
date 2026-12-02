@@ -1010,7 +1010,13 @@
       "playPause": "再生 / 一時停止",
       "frameStep": "前 / 次のフレーム",
       "frameStep10": "10 フレーム戻る / 進む",
-      "firstLast": "最初 / 最後のフレーム"
+      "firstLast": "最初 / 最後のフレーム",
+      "groups": {
+        "playback": "再生",
+        "editing": "セグメント編集",
+        "boundaries": "境界とサブタスク",
+        "navigation": "ナビゲーションと項目"
+      }
     },
     "narrowEditing": "編集にはより広いウィンドウが必要です。再生とセグメント一覧は引き続き使えます。",
     "rowPlain": "セグメント {{n}}、{{time}}"
