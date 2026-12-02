@@ -556,23 +556,27 @@ function applyUnchecked(
   }
 }
 
-/**
- * Apply one change. Pure: the input document is never mutated. Every invalid
- * change returns a typed refusal; nothing is clamped or dropped silently.
- * In a host-controlled viewer this is only a preview: the host's answer
- * (its next `value`) replaces the result.
- */
-export function applyChange(
-  doc: AnnotationDocument,
-  change: AnnotationChange,
-  ctx: AnnotationContext,
-): ApplyChangeResult;
 /** Apply the undo of a Confirm (`annotation.onUnconfirm`). */
 export function applyChange(
   doc: AnnotationDocument,
   change: AnnotationUnconfirm,
   ctx: AnnotationContext,
 ): ApplyUnconfirmResult;
+/**
+ * Apply one change. Pure: the input document is never mutated. Every invalid
+ * change returns a typed refusal; nothing is clamped or dropped silently.
+ * In a host-controlled viewer this is only a preview: the host's answer
+ * (its next `value`) replaces the result.
+ *
+ * This signature stays the last one: `ReturnType<typeof applyChange>` and
+ * `Parameters<typeof applyChange>` read the last overload, so they keep
+ * naming `ApplyChangeResult` and `AnnotationChange` as in 1.7.
+ */
+export function applyChange(
+  doc: AnnotationDocument,
+  change: AnnotationChange,
+  ctx: AnnotationContext,
+): ApplyChangeResult;
 export function applyChange(
   doc: AnnotationDocument,
   change: ViewerChange,

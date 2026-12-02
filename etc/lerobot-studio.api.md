@@ -119,10 +119,10 @@ export interface AnnotationUnconfirm {
 }
 
 // @public
-export function applyChange(doc: AnnotationDocument, change: AnnotationChange, ctx: AnnotationContext): ApplyChangeResult;
+export function applyChange(doc: AnnotationDocument, change: AnnotationUnconfirm, ctx: AnnotationContext): ApplyUnconfirmResult;
 
 // @public
-export function applyChange(doc: AnnotationDocument, change: AnnotationUnconfirm, ctx: AnnotationContext): ApplyUnconfirmResult;
+export function applyChange(doc: AnnotationDocument, change: AnnotationChange, ctx: AnnotationContext): ApplyChangeResult;
 
 // @public (undocumented)
 export type ApplyChangeResult = {
