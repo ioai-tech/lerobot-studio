@@ -91,6 +91,7 @@ const VideoPanelContent: React.FC<VideoPanelProps> = ({ params }) => {
   fpsRef.current = fps;
   const followerRef = useRef<CameraFollower | null>(null);
   const requestTokenRef = useRef(0);
+  const swapAbortRef = useRef<AbortController | null>(null);
   const releaseLoadSlotRef = useRef<(() => void) | null>(null);
   const releaseLoadSlot = useCallback(() => {
     releaseLoadSlotRef.current?.();
@@ -209,23 +210,38 @@ const VideoPanelContent: React.FC<VideoPanelProps> = ({ params }) => {
     async (retry: boolean) => {
       const current = sourceRef.current;
       if (!current || !dataLoader) return;
+      swapAbortRef.current?.abort();
+      const controller = new AbortController();
+      swapAbortRef.current = controller;
       const token = requestTokenRef.current;
       try {
         if (retry) await dataLoader.invalidateFileUrl(current.path);
         const url = await dataLoader.getFileUrl(current.path);
-        if (token !== requestTokenRef.current || sourceRef.current?.path !== current.path) return;
+        if (
+          controller.signal.aborted ||
+          token !== requestTokenRef.current ||
+          sourceRef.current?.path !== current.path
+        ) {
+          return;
+        }
         releaseLoadSlot();
-        const release = await videoLoadQueue.acquire();
+        const release = await videoLoadQueue.acquire(controller.signal);
         if (!release) return;
-        if (token !== requestTokenRef.current || sourceRef.current?.path !== current.path) {
+        if (
+          controller.signal.aborted ||
+          token !== requestTokenRef.current ||
+          sourceRef.current?.path !== current.path
+        ) {
           release();
           return;
         }
+        releaseLoadSlot();
         releaseLoadSlotRef.current = release;
         // A retry marks this URL generation as retried; a refresh-driven swap
         // starts a new generation that may be retried once again.
         setSource(current.path, url, retry, current.loader, true);
       } catch (error) {
+        if (controller.signal.aborted) return;
         console.error('Failed to refresh video URL:', error);
         if (token === requestTokenRef.current) {
           setHasVideo(false);
@@ -338,11 +354,10 @@ const VideoPanelContent: React.FC<VideoPanelProps> = ({ params }) => {
   useEffect(() => {
     const video = videoRef.current;
     return () => {
+      swapAbortRef.current?.abort();
+      swapAbortRef.current = null;
       releaseLoadSlot();
-      if (!video?.getAttribute('src')) return;
-      video.pause();
-      video.removeAttribute('src');
-      video.load();
+      if (video) resetVideoElementForSwap(video);
     };
   }, [releaseLoadSlot]);
 
@@ -426,6 +441,8 @@ const VideoPanelContent: React.FC<VideoPanelProps> = ({ params }) => {
     void run();
     return () => {
       controller.abort();
+      swapAbortRef.current?.abort();
+      swapAbortRef.current = null;
       releaseLoadSlot();
     };
     // `loadAttempt`: the episode is loaded again after its load failed.

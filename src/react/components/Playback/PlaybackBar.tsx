@@ -32,7 +32,7 @@ import {
   type FrameData,
 } from '@/core';
 import { formatTime } from './formatTime';
-import { shouldShowPlaybackSkeleton } from './playbackReadiness';
+import { isPlaybackTransportDisabled, shouldShowPlaybackSkeleton } from './playbackReadiness';
 import { PlaybackProgressSlider } from './PlaybackProgressSlider';
 import { Button, Badge, Tooltip, TooltipTrigger, TooltipContent } from '@/ui';
 import {
@@ -460,7 +460,7 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({ hasSidebar = true }) =
             range={suggestion.range}
             totalFrames={totalFrames}
             fps={fps}
-            disabled={isLoading || !!activeTask || subtaskDialogOpen}
+            disabled={isPlaybackTransportDisabled({ totalFrames, subtaskDialogOpen })}
             getFrameIndex={getFrameIndex}
             onPause={() => {
               userPausedRef.current = true;
@@ -483,7 +483,7 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({ hasSidebar = true }) =
           totalFrames={totalFrames}
           totalTime={totalTime}
           initialFrameIndex={currentFrameIndex}
-          isDisabled={isLoading || !!activeTask || subtaskDialogOpen}
+          isDisabled={isPlaybackTransportDisabled({ totalFrames, subtaskDialogOpen })}
           setFrameIndex={setFrameIndex}
           getFrameIndex={getFrameIndex}
           subscribeFrameIndex={subscribeFrameIndex}
@@ -563,7 +563,7 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({ hasSidebar = true }) =
                   size="icon"
                   className={`h-7 w-7 ${playbackMode !== 'sequential' ? 'bg-primary/10 text-primary' : 'text-muted-foreground'} hover:text-foreground`}
                   onClick={nextMode}
-                  disabled={isLoading}
+                  disabled={totalFrames === 0}
                   aria-label={t('playback.mode.toggle')}
                 />
               }
@@ -581,7 +581,7 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({ hasSidebar = true }) =
                   size="xs"
                   className="h-7 min-w-9 px-1.5 font-mono text-[11px] font-medium tabular-nums text-muted-foreground hover:text-foreground"
                   onClick={nextSpeed}
-                  disabled={isLoading || totalFrames === 0}
+                  disabled={totalFrames === 0}
                   aria-label={`${t('playback.speed')}: ${playbackSpeed}x`}
                 />
               }
@@ -599,7 +599,7 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({ hasSidebar = true }) =
                   size="icon"
                   className="h-7 w-7 text-muted-foreground hover:text-foreground"
                   onClick={() => setFrameIndex(Math.max(0, getFrameIndex() - 1))}
-                  disabled={isLoading || subtaskDialogOpen}
+                  disabled={isPlaybackTransportDisabled({ totalFrames, subtaskDialogOpen })}
                   aria-label={t('panels.keyboardShortcuts.prevFrame.action')}
                 />
               }
@@ -622,7 +622,7 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({ hasSidebar = true }) =
                   size="icon"
                   className="mx-0.5 h-8 w-8 rounded-full shadow-xs transition-transform active:scale-95"
                   onClick={handlePlayPauseClick}
-                  disabled={isLoading || totalFrames === 0 || subtaskDialogOpen}
+                  disabled={isPlaybackTransportDisabled({ totalFrames, subtaskDialogOpen })}
                   aria-label={t('panels.keyboardShortcuts.playPause.action')}
                 />
               }
@@ -653,7 +653,7 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({ hasSidebar = true }) =
                   size="icon"
                   className="h-7 w-7 text-muted-foreground hover:text-foreground"
                   onClick={() => setFrameIndex(Math.min(totalFrames - 1, getFrameIndex() + 1))}
-                  disabled={isLoading || subtaskDialogOpen}
+                  disabled={isPlaybackTransportDisabled({ totalFrames, subtaskDialogOpen })}
                   aria-label={t('panels.keyboardShortcuts.nextFrame.action')}
                 />
               }

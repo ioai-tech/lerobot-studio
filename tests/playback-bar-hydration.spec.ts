@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { shouldShowPlaybackSkeleton } from '../src/react/components/Playback/playbackReadiness';
+import {
+  isPlaybackTransportDisabled,
+  shouldShowPlaybackSkeleton,
+} from '../src/react/components/Playback/playbackReadiness';
 
 describe('PlaybackBar timeline hydration', () => {
   it('shows the skeleton only while no episode frames are loaded yet', () => {
@@ -30,5 +33,12 @@ describe('PlaybackBar timeline hydration', () => {
     expect(
       shouldShowPlaybackSkeleton({ totalFrames: 0, isLoading: false, hasActiveTask: false }),
     ).toBe(false);
+  });
+
+  it('keeps transport controls interactive once frames exist, and disables only when empty or modal dialog is open', () => {
+    expect(isPlaybackTransportDisabled({ totalFrames: 1835 })).toBe(false);
+    expect(isPlaybackTransportDisabled({ totalFrames: 1, subtaskDialogOpen: false })).toBe(false);
+    expect(isPlaybackTransportDisabled({ totalFrames: 0 })).toBe(true);
+    expect(isPlaybackTransportDisabled({ totalFrames: 1835, subtaskDialogOpen: true })).toBe(true);
   });
 });
