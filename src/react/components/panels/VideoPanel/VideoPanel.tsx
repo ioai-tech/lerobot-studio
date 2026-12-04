@@ -11,6 +11,11 @@ import { buildMediaDebugMetadata } from '@/core';
 import { checkVideoCodecSupport } from '../../../../platform/services/videoCodecSupport';
 import { CameraFollower } from '../../../services/CameraFollower';
 import { cameraPreload } from '../../../services/cameraPreload';
+import {
+  isVideoFrameReady,
+  resetVideoElementForSwap,
+  videoLoadQueue,
+} from '../../../services/videoLoadQueue';
 import { getFeatureDisplayType, getFirstVisualFeatureName } from '@/core';
 import { ImagePanel } from '../ImagePanel/ImagePanel';
 import { MediaDebugOverlay } from '../Common/MediaDebugOverlay';
@@ -86,6 +91,12 @@ const VideoPanelContent: React.FC<VideoPanelProps> = ({ params }) => {
   fpsRef.current = fps;
   const followerRef = useRef<CameraFollower | null>(null);
   const requestTokenRef = useRef(0);
+  const swapAbortRef = useRef<AbortController | null>(null);
+  const releaseLoadSlotRef = useRef<(() => void) | null>(null);
+  const releaseLoadSlot = useCallback(() => {
+    releaseLoadSlotRef.current?.();
+    releaseLoadSlotRef.current = null;
+  }, []);
 
   const debugMetadata = useMemo(
     () =>
@@ -183,6 +194,9 @@ const VideoPanelContent: React.FC<VideoPanelProps> = ({ params }) => {
       if (!video) return;
       if (hold) beginHold(video);
       else releaseHold();
+      // Abort any previous stream cleanly before opening the new URL so the
+      // browser releases its HTTP/1.1 connection and media decoder at once.
+      resetVideoElementForSwap(video);
       sourceRef.current = { path, loader, retried };
       video.preload = preloadRef.current;
       video.src = url;
@@ -196,15 +210,38 @@ const VideoPanelContent: React.FC<VideoPanelProps> = ({ params }) => {
     async (retry: boolean) => {
       const current = sourceRef.current;
       if (!current || !dataLoader) return;
+      swapAbortRef.current?.abort();
+      const controller = new AbortController();
+      swapAbortRef.current = controller;
       const token = requestTokenRef.current;
       try {
         if (retry) await dataLoader.invalidateFileUrl(current.path);
         const url = await dataLoader.getFileUrl(current.path);
-        if (token !== requestTokenRef.current || sourceRef.current?.path !== current.path) return;
+        if (
+          controller.signal.aborted ||
+          token !== requestTokenRef.current ||
+          sourceRef.current?.path !== current.path
+        ) {
+          return;
+        }
+        releaseLoadSlot();
+        const release = await videoLoadQueue.acquire(controller.signal);
+        if (!release) return;
+        if (
+          controller.signal.aborted ||
+          token !== requestTokenRef.current ||
+          sourceRef.current?.path !== current.path
+        ) {
+          release();
+          return;
+        }
+        releaseLoadSlot();
+        releaseLoadSlotRef.current = release;
         // A retry marks this URL generation as retried; a refresh-driven swap
         // starts a new generation that may be retried once again.
         setSource(current.path, url, retry, current.loader, true);
       } catch (error) {
+        if (controller.signal.aborted) return;
         console.error('Failed to refresh video URL:', error);
         if (token === requestTokenRef.current) {
           setHasVideo(false);
@@ -212,7 +249,7 @@ const VideoPanelContent: React.FC<VideoPanelProps> = ({ params }) => {
         }
       }
     },
-    [dataLoader, setSource, setLoadError, t],
+    [dataLoader, setSource, setLoadError, releaseLoadSlot, t],
   );
 
   useEffect(() => {
@@ -231,6 +268,7 @@ const VideoPanelContent: React.FC<VideoPanelProps> = ({ params }) => {
       setVideoDimensions({ width: video.videoWidth, height: video.videoHeight });
     };
     const onLoadedData = () => {
+      releaseLoadSlot();
       // A URL that loaded is good: a later failure (a later expiry) may retry again.
       if (sourceRef.current) sourceRef.current.retried = false;
       setHasVideo(true);
@@ -251,14 +289,15 @@ const VideoPanelContent: React.FC<VideoPanelProps> = ({ params }) => {
      * shown (as before) until a new load starts or `loadeddata` comes.
      */
     const onFrameAvailable = () => {
-      if (failedRef.current) return;
-      if (video.readyState < 2 || !video.getAttribute('src') || !sourceRef.current) return;
+      if (!isVideoFrameReady(video, sourceRef.current !== null, failedRef.current)) return;
+      releaseLoadSlot();
       setHasVideo(true);
       setIsInitialLoading(false);
     };
     const onError = () => {
       const current = sourceRef.current;
       if (!current || !video.getAttribute('src')) return;
+      releaseLoadSlot();
       releaseHold();
       if (!current.retried) {
         void swapSource(true);
@@ -291,6 +330,12 @@ const VideoPanelContent: React.FC<VideoPanelProps> = ({ params }) => {
     video.addEventListener('loadstart', onLoadStart);
     video.addEventListener('emptied', onLoadEnded);
     video.addEventListener('abort', onLoadEnded);
+    // Reconcile immediately if the element already reached HAVE_CURRENT_DATA
+    // before these listeners attached (e.g. cached stream or effect re-run).
+    if (video.readyState >= 1 && video.videoWidth > 0) {
+      setVideoDimensions({ width: video.videoWidth, height: video.videoHeight });
+    }
+    onFrameAvailable();
     return () => {
       for (const name of frameEvents) video.removeEventListener(name, onFrameAvailable);
       video.removeEventListener('loadstart', onLoadStart);
@@ -301,7 +346,7 @@ const VideoPanelContent: React.FC<VideoPanelProps> = ({ params }) => {
       video.removeEventListener('loadeddata', onLoadedData);
       video.removeEventListener('error', onError);
     };
-  }, [swapSource, releaseHold, releaseHoldWhenPainted, setLoadError, t]);
+  }, [swapSource, releaseHold, releaseHoldWhenPainted, releaseLoadSlot, setLoadError, t]);
 
   // A camera that goes away (unmount, a rebuilt layout) stops loading at once:
   // a detached element would otherwise keep reading its file, holding the
@@ -309,16 +354,18 @@ const VideoPanelContent: React.FC<VideoPanelProps> = ({ params }) => {
   useEffect(() => {
     const video = videoRef.current;
     return () => {
-      if (!video?.getAttribute('src')) return;
-      video.removeAttribute('src');
-      video.load();
+      swapAbortRef.current?.abort();
+      swapAbortRef.current = null;
+      releaseLoadSlot();
+      if (video) resetVideoElementForSwap(video);
     };
-  }, []);
+  }, [releaseLoadSlot]);
 
   // Episode or camera change: gate the codec, load the file if it changed,
   // then let the follower position the element from the clock.
   useEffect(() => {
     const token = ++requestTokenRef.current;
+    const controller = new AbortController();
     const run = async () => {
       const video = videoRef.current;
       const result =
@@ -363,6 +410,14 @@ const VideoPanelContent: React.FC<VideoPanelProps> = ({ params }) => {
         try {
           const url = await dataLoader.getFileUrl(episode.path);
           if (token !== requestTokenRef.current) return;
+          releaseLoadSlot();
+          const release = await videoLoadQueue.acquire(controller.signal);
+          if (!release) return;
+          if (token !== requestTokenRef.current) {
+            release();
+            return;
+          }
+          releaseLoadSlotRef.current = release;
           setSource(episode.path, url, false, dataLoader, swapped);
         } catch (error) {
           if (token !== requestTokenRef.current) return;
@@ -371,6 +426,9 @@ const VideoPanelContent: React.FC<VideoPanelProps> = ({ params }) => {
           setIsInitialLoading(false);
           return;
         }
+      } else if (video.readyState >= 2 && video.getAttribute('src')) {
+        setHasVideo(true);
+        setIsInitialLoading(false);
       }
       rangeRef.current = { start: episode.start, end: episode.end };
       setTimelineRange({
@@ -381,8 +439,24 @@ const VideoPanelContent: React.FC<VideoPanelProps> = ({ params }) => {
       followerRef.current?.sync();
     };
     void run();
+    return () => {
+      controller.abort();
+      swapAbortRef.current?.abort();
+      swapAbortRef.current = null;
+      releaseLoadSlot();
+    };
     // `loadAttempt`: the episode is loaded again after its load failed.
-  }, [selectedEpisodeIndex, info, dataLoader, featureKey, setSource, setLoadError, t, loadAttempt]);
+  }, [
+    selectedEpisodeIndex,
+    info,
+    dataLoader,
+    featureKey,
+    setSource,
+    setLoadError,
+    releaseLoadSlot,
+    t,
+    loadAttempt,
+  ]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -461,7 +535,8 @@ const VideoPanelContent: React.FC<VideoPanelProps> = ({ params }) => {
         ref={videoRef}
         className="h-full w-full object-contain"
         style={{
-          display: hasVideo ? 'block' : 'none',
+          display: 'block',
+          opacity: hasVideo ? 1 : 0,
           transform: 'translateZ(0)',
           backfaceVisibility: 'hidden' as const,
         }}
