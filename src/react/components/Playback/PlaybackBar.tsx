@@ -32,6 +32,7 @@ import {
   type FrameData,
 } from '@/core';
 import { formatTime } from './formatTime';
+import { shouldShowPlaybackSkeleton } from './playbackReadiness';
 import { PlaybackProgressSlider } from './PlaybackProgressSlider';
 import { Button, Badge, Tooltip, TooltipTrigger, TooltipContent } from '@/ui';
 import {
@@ -374,7 +375,7 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({ hasSidebar = true }) =
     );
   }
 
-  if (isLoading || activeTask) {
+  if (shouldShowPlaybackSkeleton({ totalFrames, isLoading, hasActiveTask: Boolean(activeTask) })) {
     return (
       <div
         className="flex flex-col gap-2 border-t bg-background px-3 py-2 text-foreground opacity-60 pointer-events-none animate-pulse motion-reduce:animate-none"

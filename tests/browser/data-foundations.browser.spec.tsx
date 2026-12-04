@@ -307,10 +307,8 @@ describe('browser: data foundations', () => {
         column: 'missing_column',
       }),
     ]);
-    await waitFor(() => host.querySelector('[data-testid="raw-auxiliary-samples"]') !== null);
-    expect(host.querySelector('[data-testid="raw-auxiliary-samples"]')!.textContent).toContain(
-      'Extra sensor',
-    );
+    // Auxiliary series stay on the chart; RawPanel keeps its space for the raw JSON tree.
+    expect(host.querySelector('[data-testid="raw-auxiliary-samples"]')).toBeNull();
 
     const reads = () =>
       fetchSpy.mock.calls.filter(([input]) => String(input).includes('file-000.parquet?sig='))
