@@ -86,6 +86,13 @@ export interface ParquetWorkerAPI {
     read: RangedParquetRead,
   ): Promise<Record<string, unknown[]>>;
 
+  /** Like `readParquet`, for a partly fetched file (returns Arrow IPC for the planned row slice). */
+  readParquetRanged?(
+    source: RangedParquetSource,
+    fetchRange: ParquetRangeFetcher,
+    read: RangedParquetRead,
+  ): Promise<Uint8Array>;
+
   /**
    * 清除文件缓存
    */
@@ -119,6 +126,23 @@ export interface ParquetImageWorkerAPI {
     columns?: string[],
   ): Promise<{
     columns: string[];
+    numRows: number;
+  }>;
+
+  /**
+   * Decode a bounded row window of one image column from a partly fetched
+   * Parquet file (HTTP Range / local File slice), avoiding full-file loads.
+   */
+  loadRowsRanged?(
+    filePath: string,
+    column: string,
+    firstRow: number,
+    source: RangedParquetSource,
+    fetchRange: ParquetRangeFetcher,
+    read: RangedParquetRead,
+  ): Promise<{
+    column: string;
+    firstRow: number;
     numRows: number;
   }>;
 

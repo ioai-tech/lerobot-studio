@@ -17,16 +17,22 @@
  */
 
 import * as Comlink from 'comlink';
-import { readParquet } from 'parquet-wasm';
+import { ParquetFile, readParquet } from 'parquet-wasm';
 import { announceStarted, handleInitMessage, initParquetWasm } from './parquetWasmModule';
 import { tableFromIPC, Vector } from 'apache-arrow';
-import type { ParquetImageWorkerAPI } from '@/core';
+import type {
+  ParquetImageWorkerAPI,
+  ParquetRangeFetcher,
+  RangedParquetRead,
+  RangedParquetSource,
+} from '@/core';
 import {
   detectImageColumns,
   mimeTypeForImageFormat,
   renderTiffDepthPreview,
   sniffImageFormat,
 } from '@/core';
+import { readRangedTable } from './parquetDecode';
 
 interface FileCache {
   filePath: string;
@@ -35,7 +41,43 @@ interface FileCache {
   numRows: number;
 }
 
+interface RangedWindow {
+  key: string;
+  filePath: string;
+  column: string;
+  firstRow: number;
+  numRows: number;
+  vector: Vector;
+}
+
 let fileCache: FileCache | null = null;
+const MAX_RANGED_WINDOWS = 8;
+let rangedFilePath: string | null = null;
+const rangedWindows = new Map<string, RangedWindow>();
+
+function findImageCell(column: string, absRow: number): { found: boolean; value: unknown } {
+  for (const [key, win] of rangedWindows) {
+    if (win.column === column && absRow >= win.firstRow && absRow < win.firstRow + win.numRows) {
+      // Refresh LRU order on hit
+      rangedWindows.delete(key);
+      rangedWindows.set(key, win);
+      return { found: true, value: win.vector.get(absRow - win.firstRow) };
+    }
+  }
+  const vector = fileCache?.columns.get(column);
+  if (vector && absRow >= 0 && absRow < (fileCache?.numRows ?? 0)) {
+    return { found: true, value: vector.get(absRow) };
+  }
+  return { found: false, value: null };
+}
+
+function hasColumnLoaded(column: string): boolean {
+  if (fileCache?.columns.has(column)) return true;
+  for (const win of rangedWindows.values()) {
+    if (win.column === column) return true;
+  }
+  return false;
+}
 
 // ─── Decoded ImageBitmap LRU（Worker 端小窗口） ──────────────────────────
 // 使用 Map 的插入顺序实现 LRU：命中时先 delete 再 set，保证最近使用在尾部。
@@ -114,12 +156,11 @@ self.onmessage = async (event: MessageEvent) => {
       await initWasm();
       preloadEpisodeKey = episodeKey;
 
-      if (!fileCache) {
+      if (!fileCache && rangedWindows.size === 0) {
         self.postMessage({ type: 'preload-error', reqId, error: 'No file loaded' });
         return;
       }
-      const vector = fileCache.columns.get(column);
-      if (!vector) {
+      if (!hasColumnLoaded(column)) {
         self.postMessage({ type: 'preload-error', reqId, error: `Column ${column} not found` });
         return;
       }
@@ -136,7 +177,9 @@ self.onmessage = async (event: MessageEvent) => {
           return;
         }
         const absRow = startRow + i;
-        const bytes = extractImageBytes(vector.get(absRow));
+        const cell = findImageCell(column, absRow);
+        if (!cell.found) break;
+        const bytes = extractImageBytes(cell.value);
         if (!bytes) {
           completed++;
           continue;
@@ -182,12 +225,11 @@ self.onmessage = async (event: MessageEvent) => {
 
     try {
       await initWasm();
-      if (!fileCache) {
+      if (!fileCache && rangedWindows.size === 0) {
         self.postMessage({ type: 'frame-bitmap-miss', reqId, reason: 'no-file' });
         return;
       }
-      const vector = fileCache.columns.get(column);
-      if (!vector) {
+      if (!hasColumnLoaded(column)) {
         self.postMessage({ type: 'frame-bitmap-miss', reqId, reason: 'no-column' });
         return;
       }
@@ -195,7 +237,12 @@ self.onmessage = async (event: MessageEvent) => {
       const key = `${column}:${relRow}`;
       let bitmap = lruGet(key);
       if (!bitmap) {
-        const bytes = extractImageBytes(vector.get(startRow + relRow));
+        const cell = findImageCell(column, startRow + relRow);
+        if (!cell.found) {
+          self.postMessage({ type: 'frame-bitmap-miss', reqId, reason: 'out-of-window' });
+          return;
+        }
+        const bytes = extractImageBytes(cell.value);
         if (!bytes) {
           self.postMessage({ type: 'frame-bitmap-miss', reqId, reason: 'no-bytes' });
           return;
@@ -212,7 +259,7 @@ self.onmessage = async (event: MessageEvent) => {
       (self as any).postMessage({ type: 'frame-bitmap', reqId, bitmap }, [bitmap]);
 
       // 触发 lookahead 预解码（不阻塞当前响应）
-      scheduleLookahead(column, relRow, startRow, vector);
+      scheduleLookahead(column, relRow, startRow);
     } catch (err) {
       self.postMessage({
         type: 'frame-bitmap-error',
@@ -232,12 +279,7 @@ self.onmessage = async (event: MessageEvent) => {
   }
 };
 
-function scheduleLookahead(
-  column: string,
-  fromRelRow: number,
-  startRow: number,
-  vector: Vector,
-): void {
+function scheduleLookahead(column: string, fromRelRow: number, startRow: number): void {
   const token = ++lookaheadToken;
   // Fire-and-forget: schedule as microtask burst; each iteration yields to event loop.
   void (async () => {
@@ -247,7 +289,9 @@ function scheduleLookahead(
       const key = `${column}:${relRow}`;
       if (decodedLru.has(key)) continue;
       try {
-        const bytes = extractImageBytes(vector.get(startRow + relRow));
+        const cell = findImageCell(column, startRow + relRow);
+        if (!cell.found) return;
+        const bytes = extractImageBytes(cell.value);
         if (!bytes) continue;
         const bitmap = await encodedBytesToImageBitmap(bytes);
         if (token !== lookaheadToken) {
@@ -368,6 +412,8 @@ const api: ParquetImageWorkerAPI = {
     // 切换文件 → 清空旧 LRU，避免跨文件的 bitmap 残留
     if (!fileCache || fileCache.filePath !== filePath) {
       lruClear();
+      rangedWindows.clear();
+      rangedFilePath = null;
     }
 
     const loadedColumns = Array.from(columns.keys());
@@ -384,24 +430,75 @@ const api: ParquetImageWorkerAPI = {
     };
   },
 
+  async loadRowsRanged(
+    filePath: string,
+    column: string,
+    firstRow: number,
+    source: RangedParquetSource,
+    fetchRange: ParquetRangeFetcher,
+    read: RangedParquetRead,
+  ): Promise<{ column: string; firstRow: number; numRows: number }> {
+    await initWasm();
+    let table;
+    try {
+      table = await readRangedTable((file) => ParquetFile.fromFile(file), source, fetchRange, read);
+    } finally {
+      (fetchRange as Partial<{ [Comlink.releaseProxy]: () => void }>)[Comlink.releaseProxy]?.();
+    }
+
+    const vector = table.getChild(column);
+    if (!vector) {
+      throw new Error(`Column ${column} not found in ranged read of ${filePath}`);
+    }
+
+    if (rangedFilePath !== filePath) {
+      lruClear();
+      rangedWindows.clear();
+      if (fileCache && fileCache.filePath !== filePath) {
+        fileCache = null;
+      }
+      rangedFilePath = filePath;
+    }
+
+    const key = `${filePath}:${column}:${firstRow}:${firstRow + table.numRows}`;
+    rangedWindows.delete(key);
+    rangedWindows.set(key, {
+      key,
+      filePath,
+      column,
+      firstRow,
+      numRows: table.numRows,
+      vector,
+    });
+    while (rangedWindows.size > MAX_RANGED_WINDOWS) {
+      const oldestKey = rangedWindows.keys().next().value as string | undefined;
+      if (oldestKey === undefined) break;
+      rangedWindows.delete(oldestKey);
+    }
+
+    return {
+      column,
+      firstRow,
+      numRows: table.numRows,
+    };
+  },
+
   async getImageCached(column: string, rowIndex: number): Promise<ArrayBuffer> {
-    if (!fileCache) {
+    if (!fileCache && rangedWindows.size === 0) {
       throw new Error('No file loaded');
     }
 
-    const vector = fileCache.columns.get(column);
-    if (!vector) {
-      throw new Error(
-        `Column ${column} not found in file ${fileCache.filePath}. Requested: ${fileCache.requestedColumns.join(', ') || '(none)'}. Available: ${Array.from(fileCache.columns.keys()).join(', ') || '(none)'}`,
-      );
+    const cell = findImageCell(column, rowIndex);
+    if (!cell.found) {
+      if (!hasColumnLoaded(column)) {
+        throw new Error(
+          `Column ${column} not found in file ${fileCache?.filePath ?? rangedFilePath ?? '(unknown)'}. Requested: ${fileCache?.requestedColumns.join(', ') || '(ranged)'}.`,
+        );
+      }
+      throw new Error(`Row ${rowIndex} out of range for column ${column}`);
     }
 
-    if (rowIndex < 0 || rowIndex >= fileCache.numRows) {
-      throw new Error(`Row ${rowIndex} out of range [0, ${fileCache.numRows - 1}]`);
-    }
-
-    const val = vector.get(rowIndex);
-    const imageBytes = extractImageBytes(val);
+    const imageBytes = extractImageBytes(cell.value);
 
     if (!imageBytes) {
       throw new Error(`No image data at row ${rowIndex} for column ${column}`);
@@ -415,6 +512,8 @@ const api: ParquetImageWorkerAPI = {
 
   async clearCache(): Promise<void> {
     fileCache = null;
+    rangedFilePath = null;
+    rangedWindows.clear();
     lruClear();
     preloadEpisodeKey = null;
     lookaheadToken++;

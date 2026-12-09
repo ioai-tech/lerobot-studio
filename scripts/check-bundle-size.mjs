@@ -79,8 +79,13 @@ if (!Number.isFinite(scale) || scale <= 0 || scale > 1) {
 // announcements, the issue count per label). They run in the provider and the
 // layout, which the entry holds. Ceiling 462,400 / 142,700 -> 476,000 /
 // 147,000 (~3%), the value the camera-priority change (#141) proposes too.
+// 2026-12-09 review (large-file visualization: HTTP Range TAR + PAX/GNU headers,
+// OPFS streaming for TAR/TAR.GZ/ZIP, ranged ParquetImageService windows):
+// library entry 480,900 raw / 145,280 gzip (gzip fell under 147,000 by splitting
+// opfsTemp/fflate lazily; raw grew +4.9 KiB for Range TAR indexing, PAX/GNU
+// header parsing, and ranged image window tracking). Ceiling 476,000 -> 495,000 (~3%).
 const budgets = {
-  libEntry: { raw: 476_000, gzip: 147_000 },
+  libEntry: { raw: 495_000, gzip: 147_000 },
   libCss: { raw: 360_000, gzip: 107_000 },
   webInitialJs: { raw: 2_465_000, gzip: 699_000 },
   webInitialCss: { raw: 199_000, gzip: 24_700 },

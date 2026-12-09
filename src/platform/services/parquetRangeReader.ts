@@ -18,6 +18,12 @@ export const FOOTER_PROBE_BYTES = 64 * 1024;
 export const COALESCE_GAP_BYTES = 64 * 1024;
 /** Fetched bytes kept for the current file (switching episodes in one file reuses them). */
 export const RANGE_CACHE_BYTES = 64 * 1024 * 1024;
+/**
+ * Column chunks larger than this in a file with a Parquet page index are left
+ * for the async decoder to fetch page-by-page via `fetchRange` instead of
+ * downloading the whole column chunk up front.
+ */
+const LAZY_INDEXED_CHUNK_BYTES = 64 * 1024 * 1024;
 
 /**
  * Why the viewer reads a parquet file whole instead of by range:
@@ -137,12 +143,13 @@ export class ParquetRangeReader {
   }
 
   /**
-   * Prefetch what reading `columns` for rows [startRow, endRow) of `path`
-   * needs. Throws `RangeFallback` when the file must be read whole.
+   * Prefetch what reading `columns` (or all columns when omitted) for rows
+   * [startRow, endRow) of `path` needs. Throws `RangeFallback` when the file
+   * must be read whole.
    */
   async prepare(
     path: string,
-    columns: string[],
+    columns: string[] | undefined,
     startRow: number,
     endRow: number,
   ): Promise<PreparedRangedRead> {
@@ -182,33 +189,46 @@ export class ParquetRangeReader {
 
   private async prepareOnce(
     path: string,
-    columns: string[],
+    columns: string[] | undefined,
     startRow: number,
     endRow: number,
   ): Promise<PreparedRangedRead> {
     const file = await this.open(path);
     const { footer } = file;
-    const plan = planParquetRead(footer, columns, startRow, endRow);
+    const resolvedColumns =
+      columns && columns.length > 0
+        ? columns
+        : Array.from(
+            new Set(
+              footer.rowGroups.flatMap((group) => group.columns.map((chunk) => chunk.column)),
+            ),
+          );
+    const plan = planParquetRead(footer, resolvedColumns, startRow, endRow);
     const end = endRow <= 0 ? footer.numRows : Math.min(endRow, footer.numRows);
     const start = Math.max(0, Math.min(startRow, end));
     const tail: ByteSpan = { start: footer.metadataStart, end: footer.fileSize };
-    // The decoder reads whole column chunks (and their page indexes, when
-    // the writer wrote them): fetch them together up front.
-    const prefetch = [...plan.spans, ...plan.indexSpans];
+    // When a file has a page index and a column chunk is huge (e.g. a 500MB+
+    // embedded image column in a single row group), prefetch the page index and
+    // let the decoder request only the pages for [offset, offset + limit).
+    const hasPageIndex = plan.indexSpans.length > 0;
+    const eagerSpans = hasPageIndex
+      ? plan.spans.filter((span) => span.end - span.start <= LAZY_INDEXED_CHUNK_BYTES)
+      : plan.spans;
+    const prefetch = [...eagerSpans, ...plan.indexSpans];
     try {
       await this.ensure(file, prefetch, this.coalesceGapBytes);
     } catch (error) {
       if (error instanceof ParquetFileChangedError) this.forget(path);
       throw error;
     }
-    const wanted = [...plan.spans, ...plan.indexSpans, tail];
+    const wanted = [...eagerSpans, ...plan.indexSpans, tail];
     const parts = file.parts
       .filter((part) => wanted.some((span) => overlaps(span, toSpan(part))))
       .map((part) => ({ start: part.start, bytes: copyBuffer(part.bytes) }));
     return {
       source: { size: file.size, parts },
       read: {
-        columns,
+        columns: resolvedColumns,
         rowGroups: plan.rowGroups,
         offset: start - plan.firstRow,
         limit: end - start,
