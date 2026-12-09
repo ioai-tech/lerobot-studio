@@ -170,12 +170,12 @@ export interface AsyncParquetFile {
  * byte ranges it needs (the selected columns' chunks of those row groups);
  * anything the main thread did not prefetch is fetched through `fetchRange`.
  */
-export async function readRangedTable(
+export async function readRangedIPC(
   open: (file: Blob) => Promise<AsyncParquetFile>,
   source: RangedParquetSource,
   fetchRange: ParquetRangeFetcher,
   read: RangedParquetRead,
-): Promise<Table> {
+): Promise<Uint8Array> {
   const file = new SparseFile(
     {
       size: source.size,
@@ -191,8 +191,17 @@ export async function readRangedTable(
       offset: read.offset,
       limit: read.limit,
     });
-    return tableFromIPC(wasmTable.intoIPCStream());
+    return new Uint8Array(wasmTable.intoIPCStream());
   } finally {
     parquetFile.free();
   }
+}
+
+export async function readRangedTable(
+  open: (file: Blob) => Promise<AsyncParquetFile>,
+  source: RangedParquetSource,
+  fetchRange: ParquetRangeFetcher,
+  read: RangedParquetRead,
+): Promise<Table> {
+  return tableFromIPC(await readRangedIPC(open, source, fetchRange, read));
 }

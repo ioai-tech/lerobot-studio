@@ -16,14 +16,14 @@ export interface DataSourceSafetyLimits {
 
 export const DEFAULT_DATA_SOURCE_SAFETY_LIMITS: Readonly<DataSourceSafetyLimits> = Object.freeze({
   maxArchiveEntries: 250_000,
-  maxArchiveEntryBytes: 16 * 1024 ** 3,
+  maxArchiveEntryBytes: 64 * 1024 ** 3,
   maxArchiveTotalBytes: 4 * 1024 ** 4,
-  maxMaterializedBytes: 512 * 1024 ** 2,
+  maxMaterializedBytes: 4 * 1024 ** 3,
   maxPathLength: 1024,
   maxPathDepth: 64,
   maxCompressionRatio: 1000,
   compressionRatioFloorBytes: 1024 * 1024,
-  maxTarGzOutputBytes: 512 * 1024 ** 2,
+  maxTarGzOutputBytes: 64 * 1024 ** 3,
   maxManifestEntries: 250_000,
   maxManifestEntryBytes: 64 * 1024 ** 3,
   maxManifestTotalBytes: 16 * 1024 ** 4,

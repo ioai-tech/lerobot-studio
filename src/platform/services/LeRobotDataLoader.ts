@@ -587,7 +587,7 @@ export class LeRobotDataLoader {
    */
   private async readRangedOrWhole<T>(
     path: string,
-    columns: string[],
+    columns: string[] | undefined,
     start: number,
     end: number,
     ranged: (prepared: PreparedRangedRead) => Promise<T>,
@@ -618,7 +618,7 @@ export class LeRobotDataLoader {
 
   private async prepareRangedRead(
     path: string,
-    columns: string[],
+    columns: string[] | undefined,
     start: number,
     end: number,
   ): Promise<PreparedRangedRead | null> {
@@ -668,6 +668,37 @@ export class LeRobotDataLoader {
     this._dataSource.focusEpisode?.(episodeIndex);
     const result = this.adapter.getEpisodeDataPath(this.info, this.episodes, episodeIndex);
     if (!result) throw new Error(`Episode ${episodeIndex} not found`);
+
+    const readParquetRanged = this.worker.readParquetRanged;
+    if (this.rangeReader.available && typeof readParquetRanged === 'function') {
+      const normalizedColumns = this.normalizeColumns(columns) ?? undefined;
+      const ranged = await this.readRangedOrWhole<{
+        table: Table;
+        start: number;
+        end: number;
+      }>(
+        result.path,
+        normalizedColumns,
+        result.startRow,
+        result.endRow,
+        async (prepared) => {
+          const ipc = await readParquetRanged(
+            prepared.source,
+            proxy(prepared.fetchRange),
+            prepared.read,
+          );
+          const table = tableFromIPC(ipc);
+          return { table, start: 0, end: table.numRows };
+        },
+        async (buffer) => {
+          const arrowData = await this.worker.readParquet(buffer, normalizedColumns);
+          const table = tableFromIPC(arrowData);
+          const end = result.endRow === 0 ? table.numRows : result.endRow;
+          return { table, start: result.startRow, end };
+        },
+      );
+      return { ...ranged, path: result.path };
+    }
 
     const table = await this.getParsedTable(result.path, columns);
     const end = result.endRow === 0 ? table.numRows : result.endRow;

@@ -106,7 +106,7 @@ export function createArchiveDataSourceFromUrl(
     return new RemoteFullArchiveDataSource(url, kind, onProgress);
   }
   if (kind === 'targz') return new TarGzDataSourceHttp(url, onProgress);
-  if (kind === 'tar') return new TarDataSourceHttp(url);
+  if (kind === 'tar') return new TarDataSourceHttp(url, onProgress);
   return new ZipDataSourceHttp(url);
 }
 

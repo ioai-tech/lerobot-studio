@@ -40,7 +40,7 @@ export const REMOTE_ARCHIVE_PROBE_BYTES = 512;
 /** Abort hanging preflight fetches (unreachable host, dropped TCP, etc.). */
 export const REMOTE_PREFLIGHT_TIMEOUT_MS = 20_000;
 /** Disk-backed full downloads are bounded to protect quota and hostile endpoints. */
-export const MAX_FULL_ARCHIVE_DOWNLOAD_BYTES = 2 * 1024 * 1024 * 1024;
+export const MAX_FULL_ARCHIVE_DOWNLOAD_BYTES = 64 * 1024 * 1024 * 1024;
 
 function clampDetail(raw: string): string {
   const s = raw.trim();

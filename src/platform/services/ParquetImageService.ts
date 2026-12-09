@@ -15,10 +15,16 @@
  */
 
 import type { DataSource } from '../datasource/dataSources';
-import type { Remote } from 'comlink';
+import { proxy, type Remote } from 'comlink';
 import { createParquetImageWorker, terminateWorker } from '../workers/workerManager';
 import type { ParquetImageWorkerAPI } from '@/core';
 import { encodedImageToBlob } from '../utils/encodedImageBlob';
+import type { ParquetRangeReader } from './parquetRangeReader';
+
+/** Rows decoded per ranged image window (keeps Arrow heap bounded for multi-GB Parquet files). */
+const RANGED_IMAGE_WINDOW_ROWS = 64;
+/** Mirrors the worker's LRU window capacity. */
+const MAX_TRACKED_RANGED_WINDOWS = 8;
 
 // ─────────────────────────────────────────────
 // 类型定义
@@ -58,6 +64,13 @@ export class ParquetImageServiceImpl {
   // Worker 文件/列状态（Comlink 路径用）
   private workerLoadedFile: string | null = null;
   private workerLoadedColumns: Set<string> = new Set();
+  private workerLoadedWindows: Array<{
+    filePath: string;
+    column: string;
+    startRow: number;
+    endRow: number;
+  }> = [];
+  private rangeReader: ParquetRangeReader | null = null;
   private workerOpQueue: Promise<void> = Promise.resolve();
   private dataSourceVersion = 0;
 
@@ -99,6 +112,7 @@ export class ParquetImageServiceImpl {
     this.assertActive();
     if (this.dataSource !== dataSource) {
       this.dataSource = dataSource;
+      this.rangeReader = null;
       this.dataSourceVersion += 1;
       void this.clearAllCache();
     }
@@ -210,6 +224,110 @@ export class ParquetImageServiceImpl {
     return run;
   }
 
+  private hasLoadedRangedRow(filePath: string, column: string, rowIndex: number): boolean {
+    const idx = this.workerLoadedWindows.findIndex(
+      (win) =>
+        win.filePath === filePath &&
+        win.column === column &&
+        rowIndex >= win.startRow &&
+        rowIndex < win.endRow,
+    );
+    if (idx < 0) return false;
+    // Mirror worker LRU touch
+    const [hit] = this.workerLoadedWindows.splice(idx, 1);
+    this.workerLoadedWindows.push(hit!);
+    return true;
+  }
+
+  private async ensureWorkerHasRow(
+    worker: Remote<ParquetImageWorkerAPI>,
+    filePath: string,
+    column: string,
+    rowIndex: number,
+  ): Promise<void> {
+    // Whole-file cache already holds this file + column.
+    if (this.workerLoadedFile === filePath && this.workerLoadedColumns.has(column)) {
+      return;
+    }
+
+    const loadRowsRanged = worker.loadRowsRanged;
+    if (
+      this.dataSource &&
+      typeof this.dataSource.readRange === 'function' &&
+      typeof loadRowsRanged === 'function'
+    ) {
+      if (this.hasLoadedRangedRow(filePath, column, rowIndex)) {
+        return;
+      }
+      const { ParquetRangeReader, RangeFallback } = await import('./parquetRangeReader');
+      this.rangeReader ??= new ParquetRangeReader(this.dataSource);
+      if (this.rangeReader.available) {
+        const windowStart = Math.max(
+          0,
+          Math.floor(Math.max(0, rowIndex) / RANGED_IMAGE_WINDOW_ROWS) * RANGED_IMAGE_WINDOW_ROWS,
+        );
+        const windowEnd = windowStart + RANGED_IMAGE_WINDOW_ROWS;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            const prepared = await this.rangeReader.prepare(
+              filePath,
+              [column],
+              windowStart,
+              windowEnd,
+            );
+            if (prepared.read.limit > 0) {
+              const loaded = await loadRowsRanged(
+                filePath,
+                column,
+                windowStart,
+                prepared.source,
+                proxy(prepared.fetchRange),
+                prepared.read,
+              );
+              if (
+                this.workerLoadedWindows.length > 0 &&
+                this.workerLoadedWindows[0]!.filePath !== filePath
+              ) {
+                this.workerLoadedWindows = [];
+              }
+              if (this.workerLoadedFile && this.workerLoadedFile !== filePath) {
+                this.workerLoadedFile = null;
+                this.workerLoadedColumns.clear();
+              }
+              this.workerLoadedWindows = this.workerLoadedWindows.filter(
+                (win) =>
+                  !(
+                    win.filePath === filePath &&
+                    win.column === column &&
+                    win.startRow === loaded.firstRow &&
+                    win.endRow === loaded.firstRow + loaded.numRows
+                  ),
+              );
+              this.workerLoadedWindows.push({
+                filePath,
+                column,
+                startRow: loaded.firstRow,
+                endRow: loaded.firstRow + loaded.numRows,
+              });
+              while (this.workerLoadedWindows.length > MAX_TRACKED_RANGED_WINDOWS) {
+                this.workerLoadedWindows.shift();
+              }
+              return;
+            }
+            break;
+          } catch (error) {
+            if (this.rangeReader.takeChanged(filePath) && attempt === 0) continue;
+            if (!(error instanceof RangeFallback)) throw error;
+            // Fall back to whole-file load when ranges are refused for this file/source.
+            break;
+          }
+        }
+      }
+    }
+
+    await this.ensureWorkerHasColumn(worker, filePath, column);
+  }
+
   private async ensureWorkerHasColumn(
     worker: Remote<ParquetImageWorkerAPI>,
     filePath: string,
@@ -235,6 +353,7 @@ export class ParquetImageServiceImpl {
     const loaded = await worker.loadFile(filePath, buffer, columnsToLoad);
     this.workerLoadedFile = filePath;
     this.workerLoadedColumns = new Set(loaded.columns);
+    this.workerLoadedWindows = [];
   }
 
   // ─────────────────────────────────────────────
@@ -360,7 +479,7 @@ export class ParquetImageServiceImpl {
       }
 
       const worker = await this.getWorker();
-      await this.ensureWorkerHasColumn(worker, filePath, column);
+      await this.ensureWorkerHasRow(worker, filePath, column, rowIndex);
 
       const imageData = await worker.getImageCached(column, rowIndex);
       const blob = await encodedImageToBlob(new Uint8Array(imageData));
@@ -396,19 +515,21 @@ export class ParquetImageServiceImpl {
   ): Promise<Uint8Array> {
     this.assertActive();
     const absoluteRowIndex = episodeStartRow + relativeRowIndex;
-    const worker = await this.getWorker();
-    await this.ensureWorkerHasColumn(worker, filePath, column);
-    const buffer = await worker.getImageCached(column, absoluteRowIndex);
-    return new Uint8Array(buffer);
+    return this.enqueueWorkerOp(async () => {
+      const worker = await this.getWorker();
+      await this.ensureWorkerHasRow(worker, filePath, column, absoluteRowIndex);
+      const buffer = await worker.getImageCached(column, absoluteRowIndex);
+      return new Uint8Array(buffer);
+    });
   }
 
   /**
    * 确保 Worker 已加载指定文件/列（供预加载前调用）
    */
-  async ensureFileLoaded(filePath: string, column: string): Promise<void> {
+  async ensureFileLoaded(filePath: string, column: string, startRow = 0): Promise<void> {
     this.assertActive();
     const worker = await this.getWorker();
-    return this.enqueueWorkerOp(() => this.ensureWorkerHasColumn(worker, filePath, column));
+    return this.enqueueWorkerOp(() => this.ensureWorkerHasRow(worker, filePath, column, startRow));
   }
 
   // ─────────────────────────────────────────────
@@ -452,6 +573,8 @@ export class ParquetImageServiceImpl {
       this.blobUrlInFlight.clear();
       this.workerLoadedFile = null;
       this.workerLoadedColumns.clear();
+      this.workerLoadedWindows = [];
+      this.rangeReader?.clear();
 
       if (this.rawWorker) {
         this.rawWorker.postMessage({ type: 'clear-preload' });
@@ -494,6 +617,8 @@ export class ParquetImageServiceImpl {
       this.blobUrlInFlight.clear();
       this.workerLoadedFile = null;
       this.workerLoadedColumns.clear();
+      this.workerLoadedWindows = [];
+      this.rangeReader?.clear();
 
       if (this.rawWorker) {
         this.rawWorker.postMessage({ type: 'clear-preload' });

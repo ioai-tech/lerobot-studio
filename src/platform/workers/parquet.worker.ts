@@ -26,6 +26,7 @@ import type {
 import {
   extractFeatures,
   extractNumeric,
+  readRangedIPC,
   readRangedTable,
   type NumericResult,
 } from './parquetDecode';
@@ -173,6 +174,25 @@ const api: ParquetWorkerAPI = {
   ): Promise<Record<string, unknown[]>> {
     const table = await readRanged(source, fetchRange, read);
     return extractFeatures(table, read.columns, 0, table.numRows);
+  },
+
+  async readParquetRanged(
+    source: RangedParquetSource,
+    fetchRange: ParquetRangeFetcher,
+    read: RangedParquetRead,
+  ): Promise<Uint8Array> {
+    await initWasm();
+    try {
+      const ipc = await readRangedIPC(
+        (file) => ParquetFile.fromFile(file),
+        source,
+        fetchRange,
+        read,
+      );
+      return Comlink.transfer(ipc, [ipc.buffer]);
+    } finally {
+      (fetchRange as Partial<{ [Comlink.releaseProxy]: () => void }>)[Comlink.releaseProxy]?.();
+    }
   },
 
   async writeParquet(ipcStream: Uint8Array, compression?: 'snappy'): Promise<Uint8Array> {
