@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, type RefObject } from 'react';
 
 /** Marks a container whose `[data-focus-item]` children are one roving list (segment list, track). */
 export const FOCUS_GROUP_ATTRIBUTE = 'data-focus-group';
@@ -58,8 +58,11 @@ export function recoveryTarget(place: FocusedPlace, root: HTMLElement): HTMLElem
  * Focus a person moves elsewhere on purpose (outside the viewer, or onto the
  * page) is never taken back: only a lost element triggers the rule.
  */
-export function useFocusRecovery(root: HTMLElement | null): void {
+export function useFocusRecovery(
+  rootTarget: HTMLElement | RefObject<HTMLElement | null> | null,
+): void {
   useEffect(() => {
+    const root = rootTarget && 'current' in rootTarget ? rootTarget.current : rootTarget;
     if (!root) return;
     let last: FocusedPlace | null = null;
 
@@ -115,5 +118,5 @@ export function useFocusRecovery(root: HTMLElement | null): void {
       root.removeEventListener('focusin', onFocusIn);
       root.removeEventListener('focusout', onFocusOut);
     };
-  }, [root]);
+  }, [rootTarget]);
 }

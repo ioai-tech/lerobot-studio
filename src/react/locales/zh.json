@@ -31,7 +31,7 @@
     "back": "返回",
     "error": "发生错误",
     "hint": "提示",
-    "hintArchiveUrl": "请提供可直接访问的 .zip/.tar/.tar.gz/.tgz 文件 URL（或让接口通过 Content-Disposition 暴露文件名）",
+    "hintArchiveUrl": "请提供可直接访问的 .zip/.tar/.lerobot/.tar.gz/.tgz 文件 URL（或让接口通过 Content-Disposition 暴露文件名）",
     "initializing": "正在初始化...",
     "loadingLayout": "正在加载布局组件...",
     "firstLoadNote": "首次加载可能需要几秒钟时间。",
@@ -653,8 +653,8 @@
       "restoreButton": "重新授权并打开",
       "sources": {
         "dir": "浏览本地目录（包含 meta/data/videos）",
-        "localArchive": "浏览本地压缩包（.zip/.tar/.tar.gz/.tgz）",
-        "remoteArchive": "远程压缩包 URL（.zip/.tar/.tar.gz/.tgz）",
+        "localArchive": "浏览本地压缩包（.zip/.tar/.lerobot/.tar.gz/.tgz）",
+        "remoteArchive": "远程压缩包 URL（.zip/.tar/.lerobot/.tar.gz/.tgz）",
         "browseSamples": "浏览样例数据"
       },
       "samples": {
@@ -697,7 +697,7 @@
         "description": "本地目录、压缩包、远程 URL、样例数据，一键浏览。"
       },
       "dropToOpen": "释放以浏览 LeRobot 数据集",
-      "dropHint": "支持拖放本地文件夹或压缩包 (.zip, .tar, .tar.gz)",
+      "dropHint": "支持拖放本地文件夹或压缩包 (.zip, .tar, .lerobot, .tar.gz)",
       "dropDirectoryUnsupported": "此浏览器无法将“{{name}}”读取为文件夹。请使用“浏览本地目录”，或先压缩为 .zip/.tar 后再拖入。",
       "attribution": "由 {{company}} 开发并开源"
     }
@@ -790,7 +790,7 @@
   "validation": {
     "urlRequired": "请输入 URL",
     "invalidUrl": "请输入有效的 HTTP/HTTPS URL",
-    "unsupportedFormat": "不支持的格式（需 .zip/.tar/.tar.gz/.tgz）",
+    "unsupportedFormat": "不支持的格式（需 .zip/.tar/.lerobot/.tar.gz/.tgz）",
     "browserNotSupported": "您的浏览器不支持直接访问本地目录，请使用 Chrome/Edge 或上传压缩包。"
   },
   "source": {

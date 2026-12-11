@@ -104,6 +104,33 @@ jobs:
       - name: Verify npm tarball in isolated Docker consumers
         run: npm run test:npm-consumer:docker
 
+  lib-compat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        react: ['19.2', '19.3']
+        bundler: ['vite', 'webpack']
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+          cache: npm
+      - name: Install
+        run: npm ci
+      - name: Build library
+        run: npm run build:lib
+      - name: Verify Radix React 19 compat patches in dist-lib
+        run: npm run check:lib-radix-compat
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Verify production host compatibility (React ${{ matrix.react }} / ${{ matrix.bundler }})
+        run: npm run test:lib-compat -- --react ${{ matrix.react }} --bundler ${{ matrix.bundler }}
+
   official-compat:
     runs-on: ubuntu-latest
     timeout-minutes: 45

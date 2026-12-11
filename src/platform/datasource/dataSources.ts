@@ -1,5 +1,12 @@
 import { fileNotFoundError } from '../../core/datasource/readError';
-import { ZipReader, BlobReader, HttpReader, TextWriter, Uint8ArrayWriter } from '@zip.js/zip.js';
+import {
+  ZipReader,
+  BlobReader,
+  BlobWriter,
+  HttpReader,
+  TextWriter,
+  Uint8ArrayWriter,
+} from '@zip.js/zip.js';
 import { Gunzip } from 'fflate';
 import {
   assertMaterializable,
@@ -9,7 +16,16 @@ import {
   validateEntrySizes,
   validateUntrustedPath,
 } from './inputSafety';
+import type { OpfsTempFile } from './opfsTemp';
+import { MAX_FULL_ARCHIVE_DOWNLOAD_BYTES } from './remotePreflight';
 import { isDirectoryFile, type DirectoryFile } from '../utils/droppedEntries';
+
+const loadOpfsTemp = () => import('./opfsTemp');
+
+/** Entries larger than this are streamed to OPFS instead of held in JS heap when OPFS is available. */
+const OPFS_ENTRY_THRESHOLD_BYTES = 16 * 1024 * 1024;
+/** Maximum OPFS-extracted entries cached per archive source before evicting the oldest. */
+const MAX_OPFS_ENTRY_CACHE = 8;
 
 /**
  * 简易 LRU cache for blob URLs.
@@ -133,6 +149,8 @@ abstract class BaseZipDataSource implements DataSource {
   protected datasetRootPrefix = '';
   protected objectUrlCache: BlobUrlLruCache = new BlobUrlLruCache();
   protected objectUrlLoading: Map<string, Promise<string>> = new Map();
+  protected opfsFiles: Map<string, OpfsTempFile> = new Map();
+  protected opfsExtracting: Map<string, Promise<OpfsTempFile | null>> = new Map();
   protected initPromise: Promise<void> | null = null;
   protected readonly limits: Readonly<DataSourceSafetyLimits>;
 
@@ -231,10 +249,63 @@ abstract class BaseZipDataSource implements DataSource {
     return entry.getData(writer);
   }
 
+  protected async getOrExtractOpfsFile(
+    resolvedPath: string,
+    entry: any,
+    mimeType?: string,
+  ): Promise<OpfsTempFile | null> {
+    const existing = this.opfsFiles.get(resolvedPath);
+    if (existing) {
+      // Refresh LRU order
+      this.opfsFiles.delete(resolvedPath);
+      this.opfsFiles.set(resolvedPath, existing);
+      return existing;
+    }
+    const pending = this.opfsExtracting.get(resolvedPath);
+    if (pending) return pending;
+
+    const task = (async () => {
+      const { extractZipEntryToOpfs } = await loadOpfsTemp();
+      const extracted = await extractZipEntryToOpfs(entry, 'zip-entry', mimeType);
+      if (!extracted) return null;
+      while (this.opfsFiles.size >= MAX_OPFS_ENTRY_CACHE) {
+        const oldestKey = this.opfsFiles.keys().next().value as string | undefined;
+        if (oldestKey === undefined) break;
+        const oldest = this.opfsFiles.get(oldestKey);
+        this.opfsFiles.delete(oldestKey);
+        await oldest?.cleanup();
+      }
+      this.opfsFiles.set(resolvedPath, extracted);
+      return extracted;
+    })();
+    this.opfsExtracting.set(resolvedPath, task);
+    try {
+      return await task;
+    } finally {
+      if (this.opfsExtracting.get(resolvedPath) === task) {
+        this.opfsExtracting.delete(resolvedPath);
+      }
+    }
+  }
+
+  async readRange(path: string, start: number, end?: number): Promise<ByteRangeResult> {
+    await this.ensureInitialized();
+    const resolved = this.resolvePath(path);
+    const entry = this.entryMap.get(resolved);
+    if (!entry) throw fileNotFoundError(path, 'archive');
+    const opfs = await this.getOrExtractOpfsFile(resolved, entry);
+    if (opfs) {
+      return readBlobRange(opfs.file, start, end);
+    }
+    assertMaterializable(path, Number(entry.uncompressedSize ?? 0), this.limits);
+    const blob: Blob = await entry.getData(new BlobWriter());
+    return readBlobRange(blob, start, end);
+  }
+
   async getObjectUrl(
     path: string,
     mimeType?: string,
-    onProgress?: ProgressHandler,
+    _onProgress?: ProgressHandler,
   ): Promise<string> {
     const cacheKey = `${mimeType || 'application/octet-stream'}:${path}`;
     const cached = this.objectUrlCache.get(cacheKey);
@@ -243,11 +314,26 @@ abstract class BaseZipDataSource implements DataSource {
     if (loading) return loading;
 
     const promise = (async () => {
-      const bytes = await this.readBytes(path, onProgress);
-      // 复制到新的 ArrayBuffer，避免 SharedArrayBuffer 导致的类型不兼容
-      const safeBytes = new Uint8Array(bytes.byteLength);
-      safeBytes.set(bytes);
-      const blob = new Blob([safeBytes.buffer], { type: mimeType || 'application/octet-stream' });
+      await this.ensureInitialized();
+      const resolved = this.resolvePath(path);
+      const entry = this.entryMap.get(resolved);
+      if (!entry) throw fileNotFoundError(path, 'archive');
+      const size = Number(entry.uncompressedSize ?? 0);
+      const type = mimeType || 'application/octet-stream';
+
+      if (size > OPFS_ENTRY_THRESHOLD_BYTES) {
+        const opfs = await this.getOrExtractOpfsFile(resolved, entry, type);
+        if (opfs) {
+          const blob =
+            type && opfs.file.type !== type ? opfs.file.slice(0, opfs.file.size, type) : opfs.file;
+          const url = URL.createObjectURL(blob);
+          this.objectUrlCache.set(cacheKey, url);
+          return url;
+        }
+      }
+
+      assertMaterializable(path, size, this.limits);
+      const blob: Blob = await entry.getData(new BlobWriter(type));
       const url = URL.createObjectURL(blob);
       this.objectUrlCache.set(cacheKey, url);
       return url;
@@ -274,6 +360,10 @@ abstract class BaseZipDataSource implements DataSource {
   async clear() {
     this.objectUrlCache.clear();
     this.objectUrlLoading.clear();
+    this.opfsExtracting.clear();
+    const toCleanup = [...this.opfsFiles.values()];
+    this.opfsFiles.clear();
+    await Promise.all(toCleanup.map((item) => item.cleanup()));
     this.initPromise = null;
     await this.zipReader.close();
   }
@@ -460,7 +550,7 @@ export class RemoteFullArchiveDataSource implements DataSource {
     url: string,
     kind: 'zip' | 'tar' | 'targz',
     onProgress?: ProgressHandler,
-    maxBytes = 2 * 1024 * 1024 * 1024,
+    maxBytes = MAX_FULL_ARCHIVE_DOWNLOAD_BYTES,
   ) {
     this.url = url;
     this.kind = kind;
@@ -484,9 +574,11 @@ export class RemoteFullArchiveDataSource implements DataSource {
           this.cleanup = downloaded.cleanup;
           if (this.kind === 'zip') return new ZipDataSourceLocal(downloaded.file);
           if (this.kind === 'tar') return new TarDataSourceLocal(downloaded.file);
-          if (downloaded.file.size > MAX_IN_MEMORY_FULL_ARCHIVE_BYTES) {
+          const { getOpfsDirectory } = await loadOpfsTemp();
+          const hasOpfs = (await getOpfsDirectory()) !== null;
+          if (!hasOpfs && downloaded.file.size > MAX_IN_MEMORY_FULL_ARCHIVE_BYTES) {
             throw new Error(
-              'A .tar.gz archive without Range support must be 32MB or smaller to avoid unsafe decompression memory use.',
+              'A .tar.gz archive without Range support requires OPFS or must be 32MB or smaller.',
             );
           }
           return new TarGzDataSourceLocal(downloaded.file, this.onProgress);
@@ -518,6 +610,16 @@ export class RemoteFullArchiveDataSource implements DataSource {
 
   async readBytes(path: string, onProgress?: ProgressHandler): Promise<Uint8Array> {
     return (await this.getSource()).readBytes(path, onProgress);
+  }
+
+  async readRange(path: string, start: number, end?: number): Promise<ByteRangeResult> {
+    const source = await this.getSource();
+    if (source.readRange) return source.readRange(path, start, end);
+    const bytes = await source.readBytes(path);
+    const from = start < 0 ? Math.max(0, bytes.length + start) : Math.min(start, bytes.length);
+    const to =
+      start < 0 || end === undefined ? bytes.length : Math.max(from, Math.min(end, bytes.length));
+    return { bytes: bytes.subarray(from, to), start: from, size: bytes.length };
   }
 
   async getObjectUrl(
@@ -756,6 +858,18 @@ interface TarEntryMeta {
   type: 'file' | 'dir';
 }
 
+interface ParsedRawTarHeader {
+  name: string;
+  size: number;
+  typeflag: number;
+  offset: number;
+}
+
+const TAR_RANGE_MIN_WINDOW_BYTES = 2 * 1024;
+const TAR_RANGE_WINDOW_BYTES = 64 * 1024;
+const MAX_TAR_META_PAYLOAD_BYTES = 1024 * 1024;
+const CONTENT_RANGE_TOTAL_RE = /^bytes\s+(\d+)-(\d+)\/(\d+)$/i;
+
 function parseOctal(str: string): number {
   const trimmed = str.replace(/\0.*$/, '').trim();
   if (!trimmed) return 0;
@@ -763,47 +877,65 @@ function parseOctal(str: string): number {
   return Number.parseInt(trimmed, 8);
 }
 
-function parseTarHeader(
-  block: Uint8Array,
-  globalOffset: number,
-  limits: Readonly<DataSourceSafetyLimits>,
-): TarEntryMeta | null {
-  // 检查是否为空块
+function parseTarSize(block: Uint8Array, decoder: TextDecoder): number {
+  const field = block.subarray(124, 136);
+  // GNU base-256 (binary) size encoding for files >= 8 GiB.
+  if (field.length === 12 && (field[0] & 0x80) !== 0) {
+    // Negative base-256 sizes (bit 6 set) are invalid for file sizes.
+    if ((field[0] & 0x40) !== 0) return Number.NaN;
+    let value = field[0] & 0x3f;
+    for (let i = 1; i < 12; i++) {
+      value = value * 256 + field[i];
+      if (!Number.isSafeInteger(value)) return Number.NaN;
+    }
+    return value;
+  }
+  return parseOctal(decoder.decode(field));
+}
+
+function parseRawTarHeader(block: Uint8Array, globalOffset: number): ParsedRawTarHeader | null {
   if (block.every((b) => b === 0)) return null;
 
   const decoder = new TextDecoder();
-
-  // 读取基本名称 (0-100)
-  let name = decoder.decode(block.slice(0, 100)).replace(/\0.*$/, '');
-  if (!name) return null;
-
-  // USTAR 格式：检查 prefix 字段 (345-500)
-  // magic 字段在 257-263，如果是 "ustar" 则支持 prefix
-  const magic = decoder.decode(block.slice(257, 263)).replace(/\0.*$/, '');
+  let name = decoder.decode(block.subarray(0, 100)).replace(/\0.*$/, '');
+  const magic = decoder.decode(block.subarray(257, 263)).replace(/\0.*$/, '');
   if (magic === 'ustar' || magic === 'ustar ') {
-    const prefix = decoder.decode(block.slice(345, 500)).replace(/\0.*$/, '');
+    const prefix = decoder.decode(block.subarray(345, 500)).replace(/\0.*$/, '');
     if (prefix) {
       name = prefix + '/' + name;
     }
   }
 
-  const sizeStr = decoder.decode(block.slice(124, 136));
-  const size = parseOctal(sizeStr);
+  const size = parseTarSize(block, decoder);
   const typeflag = block[156];
+  return { name, size, typeflag, offset: globalOffset + 512 };
+}
 
-  // 处理不同的类型标志
-  // '0' 或 '\0' - 普通文件
-  // '5' - 目录
-  // 'L' - GNU 长文件名（需要特殊处理，但这里暂时跳过）
-  // 'g', 'x' - PAX 扩展头（跳过）
-  const type: 'file' | 'dir' = typeflag === 53 /* '5' */ ? 'dir' : 'file';
-
-  return {
-    path: validateUntrustedPath(name, limits),
-    offset: globalOffset + 512,
-    size,
-    type,
-  };
+function parsePaxRecords(bytes: Uint8Array): { path?: string; size?: number } {
+  const text = new TextDecoder().decode(bytes);
+  const out: { path?: string; size?: number } = {};
+  let idx = 0;
+  while (idx < text.length) {
+    const space = text.indexOf(' ', idx);
+    if (space < 0) break;
+    const recLen = Number.parseInt(text.slice(idx, space), 10);
+    if (!Number.isFinite(recLen) || recLen <= 0) break;
+    const newline = text.indexOf('\n', space + 1);
+    const end = newline >= 0 ? newline : text.length;
+    const body = text.slice(space + 1, end);
+    const eq = body.indexOf('=');
+    if (eq > 0) {
+      const key = body.slice(0, eq);
+      const value = body.slice(eq + 1);
+      if (key === 'path' && value) out.path = value;
+      if (key === 'size') {
+        const parsed = Number(value);
+        if (Number.isSafeInteger(parsed) && parsed >= 0) out.size = parsed;
+      }
+    }
+    idx = end + 1;
+  }
+  return out;
 }
 
 function pad512(n: number) {
@@ -814,6 +946,150 @@ function toSafeBuffer(bytes: Uint8Array): ArrayBuffer {
   const safe = new Uint8Array(bytes.length);
   safe.set(bytes);
   return safe.buffer;
+}
+
+async function indexTarFromReader(
+  total: number | null,
+  readSlice: (start: number, length: number) => Promise<Uint8Array>,
+  limits: Readonly<DataSourceSafetyLimits>,
+  addEntry: (entry: TarEntryMeta) => void,
+  onProgress?: ProgressHandler,
+  bounds?: {
+    getKnownTotal?: () => number | null;
+    getMaxObservedEnd?: () => number;
+  },
+): Promise<void> {
+  let pos = 0;
+  let globalPax: { path?: string; size?: number } = {};
+  let nextPax: { path?: string; size?: number } | null = null;
+  let nextGnuLongName: string | null = null;
+  let lastNonEmptyEntry: TarEntryMeta | null = null;
+
+  const resolveTotal = (): number | null => bounds?.getKnownTotal?.() ?? total;
+  const maxAllowedEnd = (): number => resolveTotal() ?? limits.maxArchiveTotalBytes;
+
+  while (true) {
+    const knownTotal = resolveTotal();
+    if (knownTotal !== null && pos + 512 > knownTotal) break;
+
+    const block = await readSlice(pos, 512);
+    if (block.length < 512) {
+      if (
+        block.length === 0 &&
+        lastNonEmptyEntry !== null &&
+        lastNonEmptyEntry.offset + lastNonEmptyEntry.size > (bounds?.getMaxObservedEnd?.() ?? 0)
+      ) {
+        const lastByteOffset = lastNonEmptyEntry.offset + lastNonEmptyEntry.size - 1;
+        const tail = await readSlice(lastByteOffset, 1);
+        if (tail.length === 0) {
+          throw new DataSourceSafetyError('ARCHIVE_TRUNCATED', 'TAR entry exceeds archive bounds', {
+            path: lastNonEmptyEntry.path,
+            offset: lastNonEmptyEntry.offset,
+            size: lastNonEmptyEntry.size,
+            archiveSize: resolveTotal(),
+          });
+        }
+      }
+      break;
+    }
+    if (block.every((b) => b === 0)) break;
+    const raw = parseRawTarHeader(block, pos);
+    if (!raw) break;
+
+    const rawSize = raw.size;
+    // Validate declared raw size before advancing/allocating.
+    if (!Number.isSafeInteger(rawSize) || rawSize < 0) {
+      throw new DataSourceSafetyError('ENTRY_SIZE_LIMIT', 'TAR entry has an invalid size', {
+        path: raw.name,
+        size: rawSize,
+      });
+    }
+
+    const isPaxNext = raw.typeflag === 120; // 'x'
+    const isPaxGlobal = raw.typeflag === 103; // 'g'
+    const isGnuLongName = raw.typeflag === 76; // 'L'
+    const isGnuLongLink = raw.typeflag === 75; // 'K'
+
+    if (isPaxNext || isPaxGlobal || isGnuLongName || isGnuLongLink) {
+      const next = pos + 512 + pad512(rawSize);
+      if (!Number.isSafeInteger(next) || next > maxAllowedEnd()) {
+        throw new DataSourceSafetyError('ARCHIVE_TRUNCATED', 'TAR entry exceeds archive bounds', {
+          path: raw.name,
+          offset: raw.offset,
+          size: rawSize,
+          archiveSize: resolveTotal(),
+        });
+      }
+      if (rawSize > 0 && rawSize <= MAX_TAR_META_PAYLOAD_BYTES) {
+        const metaBytes = await readSlice(raw.offset, rawSize);
+        if (metaBytes.length < rawSize) {
+          throw new DataSourceSafetyError('ARCHIVE_TRUNCATED', 'TAR entry exceeds archive bounds', {
+            path: raw.name,
+            offset: raw.offset,
+            size: rawSize,
+            archiveSize: resolveTotal(),
+          });
+        }
+        if (isPaxNext) {
+          nextPax = parsePaxRecords(metaBytes);
+        } else if (isPaxGlobal) {
+          globalPax = { ...globalPax, ...parsePaxRecords(metaBytes) };
+        } else if (isGnuLongName) {
+          nextGnuLongName = new TextDecoder().decode(metaBytes).replace(/\0.*$/, '');
+        }
+      }
+      pos = next;
+      continue;
+    }
+
+    const effectiveName = nextGnuLongName ?? nextPax?.path ?? globalPax.path ?? raw.name;
+    const effectiveSize = nextPax?.size ?? globalPax.size ?? rawSize;
+    nextPax = null;
+    nextGnuLongName = null;
+
+    if (!effectiveName) break;
+    const entry: TarEntryMeta = {
+      path: validateUntrustedPath(effectiveName, limits),
+      offset: raw.offset,
+      size: effectiveSize,
+      type: raw.typeflag === 53 /* '5' */ ? 'dir' : 'file',
+    };
+    addEntry(entry);
+
+    const next = pos + 512 + pad512(entry.size);
+    if (!Number.isSafeInteger(next) || next > maxAllowedEnd()) {
+      throw new DataSourceSafetyError('ARCHIVE_TRUNCATED', 'TAR entry exceeds archive bounds', {
+        path: entry.path,
+        offset: entry.offset,
+        size: entry.size,
+        archiveSize: resolveTotal(),
+      });
+    }
+    if (entry.size > 0) {
+      lastNonEmptyEntry = entry;
+    }
+    pos = next;
+    onProgress?.({
+      phase: 'index',
+      loaded: pos,
+      total: resolveTotal() ?? 0,
+      message: 'Indexing tar',
+    });
+  }
+
+  const finalTotal = resolveTotal();
+  if (
+    lastNonEmptyEntry !== null &&
+    finalTotal !== null &&
+    lastNonEmptyEntry.offset + lastNonEmptyEntry.size > finalTotal
+  ) {
+    throw new DataSourceSafetyError('ARCHIVE_TRUNCATED', 'TAR entry exceeds archive bounds', {
+      path: lastNonEmptyEntry.path,
+      offset: lastNonEmptyEntry.offset,
+      size: lastNonEmptyEntry.size,
+      archiveSize: finalTotal,
+    });
+  }
 }
 
 async function gunzipBounded(
@@ -934,6 +1210,14 @@ abstract class BaseTarDataSource implements DataSource {
     return this.entries.has(this.resolvePath(path));
   }
 
+  async listPaths(): Promise<string[]> {
+    await this.ensureIndex();
+    return [...this.entries.keys()]
+      .filter((path) => path.startsWith(this.datasetRootPrefix))
+      .map((path) => path.slice(this.datasetRootPrefix.length))
+      .filter(Boolean);
+  }
+
   // subclasses must implement ensureIndex/readEntry/raw access
   protected abstract ensureIndex(onProgress?: ProgressHandler): Promise<void>;
   protected abstract readEntry(path: string, onProgress?: ProgressHandler): Promise<Uint8Array>;
@@ -952,6 +1236,7 @@ abstract class BaseTarDataSource implements DataSource {
     mimeType?: string,
     onProgress?: ProgressHandler,
   ): Promise<string> {
+    await this.ensureIndex(onProgress);
     const resolved = this.resolvePath(path);
     const cacheKey = `${mimeType || 'application/octet-stream'}:${resolved}`;
     const cached = this.objectUrlCache.get(cacheKey);
@@ -998,7 +1283,9 @@ abstract class BaseTarDataSource implements DataSource {
 }
 
 export class TarDataSourceLocal implements DataSource {
-  private base: BaseTarDataSource;
+  private base: BaseTarDataSource & {
+    readRange: (path: string, start: number, end?: number) => Promise<ByteRangeResult>;
+  };
 
   constructor(file: File, limitOverrides?: Partial<DataSourceSafetyLimits>) {
     // delegate to shared base impl (composition avoids touching public type surface)
@@ -1006,16 +1293,9 @@ export class TarDataSourceLocal implements DataSource {
       private outer = file;
       private indexPromise: Promise<void> | null = null;
 
-      private emit(onProgress: ProgressHandler | undefined, info: ProgressInfo) {
-        onProgress?.(info);
-      }
-
       private async readChunk(start: number, length: number): Promise<Uint8Array> {
         const slice = this.outer.slice(start, start + length);
-        const buf = new Uint8Array(await slice.arrayBuffer());
-        const safe = new Uint8Array(buf.length);
-        safe.set(buf);
-        return safe;
+        return new Uint8Array(await slice.arrayBuffer());
       }
 
       protected async ensureIndex(onProgress?: ProgressHandler) {
@@ -1026,30 +1306,13 @@ export class TarDataSourceLocal implements DataSource {
         }
 
         this.indexPromise = (async () => {
-          const total = this.outer.size;
-          let pos = 0;
-          while (pos + 512 <= total) {
-            const header = await this.readChunk(pos, 512);
-            if (header.every((b) => b === 0)) break;
-            const entry = parseTarHeader(header, pos, this.limits);
-            if (!entry) break;
-            this.addEntry(entry);
-            const next = pos + 512 + pad512(entry.size);
-            if (!Number.isSafeInteger(next) || next > total) {
-              throw new DataSourceSafetyError(
-                'ARCHIVE_TRUNCATED',
-                'TAR entry exceeds archive bounds',
-                {
-                  path: entry.path,
-                  offset: entry.offset,
-                  size: entry.size,
-                  archiveSize: total,
-                },
-              );
-            }
-            pos = next;
-            this.emit(onProgress, { phase: 'index', loaded: pos, total, message: 'Indexing tar' });
-          }
+          await indexTarFromReader(
+            this.outer.size,
+            (start, length) => this.readChunk(start, length),
+            this.limits,
+            (entry) => this.addEntry(entry),
+            onProgress,
+          );
           this.finalizeDatasetRootPrefix();
           this.indexed = true;
         })();
@@ -1070,11 +1333,46 @@ export class TarDataSourceLocal implements DataSource {
         onProgress?.({ phase: 'read', loaded: 0, total: entry.size });
         return new Uint8Array(await slice.arrayBuffer());
       }
+
+      async readRange(path: string, start: number, end?: number): Promise<ByteRangeResult> {
+        await this.ensureIndex();
+        const entry = this.entries.get(this.resolvePath(path));
+        if (!entry) throw fileNotFoundError(path, 'tar');
+        const entryBlob = this.outer.slice(entry.offset, entry.offset + entry.size);
+        return readBlobRange(entryBlob, start, end);
+      }
+
+      /** Zero-copy blob URL sliced directly from the local/OPFS File (no JS heap copy). */
+      override async getObjectUrl(
+        path: string,
+        mimeType?: string,
+        onProgress?: ProgressHandler,
+      ): Promise<string> {
+        await this.ensureIndex(onProgress);
+        const resolved = this.resolvePath(path);
+        const cacheKey = `${mimeType || 'application/octet-stream'}:${resolved}`;
+        const cached = this.objectUrlCache.get(cacheKey);
+        if (cached) return cached;
+        const entry = this.entries.get(resolved);
+        if (!entry) throw fileNotFoundError(path, 'tar');
+        const slice = this.outer.slice(
+          entry.offset,
+          entry.offset + entry.size,
+          mimeType || 'application/octet-stream',
+        );
+        const url = URL.createObjectURL(slice);
+        this.objectUrlCache.set(cacheKey, url);
+        return url;
+      }
     })(limitOverrides);
   }
 
   async exists(path: string): Promise<boolean> {
     return this.base.exists(path);
+  }
+
+  async listPaths(): Promise<string[]> {
+    return this.base.listPaths();
   }
 
   async readText(path: string, onProgress?: ProgressHandler): Promise<string> {
@@ -1083,6 +1381,10 @@ export class TarDataSourceLocal implements DataSource {
 
   async readBytes(path: string, onProgress?: ProgressHandler): Promise<Uint8Array> {
     return this.base.readBytes(path, onProgress);
+  }
+
+  async readRange(path: string, start: number, end?: number): Promise<ByteRangeResult> {
+    return this.base.readRange(path, start, end);
   }
 
   async getObjectUrl(
@@ -1105,7 +1407,9 @@ export class TarDataSourceLocal implements DataSource {
 class TarBufferDataSource implements DataSource {
   private buffer: Uint8Array = new Uint8Array(0);
   private bufferReady: Promise<void>;
-  private base: BaseTarDataSource;
+  private base: BaseTarDataSource & {
+    readRange: (path: string, start: number, end?: number) => Promise<ByteRangeResult>;
+  };
 
   constructor(
     buffer: Uint8Array | Promise<Uint8Array>,
@@ -1144,30 +1448,13 @@ class TarBufferDataSource implements DataSource {
 
         this.indexPromise = (async () => {
           await this.outer.bufferReady;
-          let cursor = 0;
-          const total = this.outer.buffer.length;
-          while (cursor + 512 <= total) {
-            const block = this.outer.buffer.subarray(cursor, cursor + 512);
-            if (block.every((b) => b === 0)) break;
-            const entry = parseTarHeader(block, cursor, this.limits);
-            if (!entry) break;
-            this.addEntry(entry);
-            const step = 512 + pad512(entry.size);
-            if (!Number.isSafeInteger(cursor + step) || cursor + step > total) {
-              throw new DataSourceSafetyError(
-                'ARCHIVE_TRUNCATED',
-                'TAR entry exceeds archive bounds',
-                {
-                  path: entry.path,
-                  offset: entry.offset,
-                  size: entry.size,
-                  archiveSize: total,
-                },
-              );
-            }
-            cursor += step;
-            onProgress?.({ phase: 'index', loaded: cursor, total });
-          }
+          await indexTarFromReader(
+            this.outer.buffer.length,
+            async (start, length) => this.outer.buffer.subarray(start, start + length),
+            this.limits,
+            (entry) => this.addEntry(entry),
+            onProgress,
+          );
           this.finalizeDatasetRootPrefix();
           this.indexed = true;
         })();
@@ -1190,11 +1477,28 @@ class TarBufferDataSource implements DataSource {
         copy.set(data);
         return copy;
       }
+
+      async readRange(path: string, start: number, end?: number): Promise<ByteRangeResult> {
+        await this.ensureIndex();
+        const entry = this.entries.get(this.resolvePath(path));
+        if (!entry) throw fileNotFoundError(path, 'tar');
+        const size = entry.size;
+        const from = start < 0 ? Math.max(0, size + start) : Math.min(start, size);
+        const to = start < 0 || end === undefined ? size : Math.max(from, Math.min(end, size));
+        const slice = this.outer.buffer.subarray(entry.offset + from, entry.offset + to);
+        const copy = new Uint8Array(slice.length);
+        copy.set(slice);
+        return { bytes: copy, start: from, size };
+      }
     })(limitOverrides, this);
   }
 
   async exists(path: string): Promise<boolean> {
     return this.base.exists(path);
+  }
+
+  async listPaths(): Promise<string[]> {
+    return this.base.listPaths();
   }
 
   async readText(path: string, onProgress?: ProgressHandler): Promise<string> {
@@ -1203,6 +1507,10 @@ class TarBufferDataSource implements DataSource {
 
   async readBytes(path: string, onProgress?: ProgressHandler): Promise<Uint8Array> {
     return this.base.readBytes(path, onProgress);
+  }
+
+  async readRange(path: string, start: number, end?: number): Promise<ByteRangeResult> {
+    return this.base.readRange(path, start, end);
   }
 
   async getObjectUrl(
@@ -1222,102 +1530,611 @@ class TarBufferDataSource implements DataSource {
   }
 }
 
-export class TarGzDataSourceLocal extends TarBufferDataSource {
+/**
+ * Stream-decompresses a `.tar.gz` stream into an OPFS-backed `TarDataSourceLocal`
+ * when OPFS is available (zero full-archive JS heap allocation), falling back to
+ * bounded in-memory `TarBufferDataSource` when OPFS is unavailable.
+ */
+abstract class BaseTarGzDataSource implements DataSource {
+  private inner: DataSource | null = null;
+  private ready: Promise<DataSource> | null = null;
+  private cleanupOpfs: (() => Promise<void>) | null = null;
+  protected readonly onProgress?: ProgressHandler;
+  protected readonly limitOverrides?: Partial<DataSourceSafetyLimits>;
+  protected readonly limits: Readonly<DataSourceSafetyLimits>;
+
+  constructor(onProgress?: ProgressHandler, limitOverrides?: Partial<DataSourceSafetyLimits>) {
+    this.onProgress = onProgress;
+    this.limitOverrides = limitOverrides;
+    this.limits = resolveSafetyLimits(limitOverrides);
+  }
+
+  protected abstract openGzipStream(): Promise<{
+    stream: ReadableStream<Uint8Array>;
+    compressedSize?: number;
+  }>;
+
+  private async getSource(): Promise<DataSource> {
+    if (this.inner) return this.inner;
+    if (!this.ready) {
+      this.ready = (async () => {
+        const { stream, compressedSize } = await this.openGzipStream();
+        const { gunzipToOpfsFile } = await loadOpfsTemp();
+        const opfs = await gunzipToOpfsFile(stream, compressedSize, this.limits, this.onProgress);
+        if (opfs) {
+          this.cleanupOpfs = opfs.cleanup;
+          return new TarDataSourceLocal(opfs.file, this.limitOverrides);
+        }
+        const unzipped = await gunzipBounded(stream, compressedSize, this.limits);
+        return new TarBufferDataSource(unzipped, this.limitOverrides);
+      })()
+        .then((source) => {
+          this.inner = source;
+          return source;
+        })
+        .catch((error) => {
+          this.ready = null;
+          throw error;
+        });
+    }
+    return this.ready;
+  }
+
+  async exists(path: string): Promise<boolean> {
+    return (await this.getSource()).exists(path);
+  }
+
+  async listPaths(): Promise<string[]> {
+    const source = await this.getSource();
+    return source.listPaths ? source.listPaths() : [];
+  }
+
+  async readText(path: string, onProgress?: ProgressHandler): Promise<string> {
+    return (await this.getSource()).readText(path, onProgress);
+  }
+
+  async readBytes(path: string, onProgress?: ProgressHandler): Promise<Uint8Array> {
+    return (await this.getSource()).readBytes(path, onProgress);
+  }
+
+  async readRange(path: string, start: number, end?: number): Promise<ByteRangeResult> {
+    const source = await this.getSource();
+    if (source.readRange) return source.readRange(path, start, end);
+    const bytes = await source.readBytes(path);
+    const from = start < 0 ? Math.max(0, bytes.length + start) : Math.min(start, bytes.length);
+    const to =
+      start < 0 || end === undefined ? bytes.length : Math.max(from, Math.min(end, bytes.length));
+    return { bytes: bytes.subarray(from, to), start: from, size: bytes.length };
+  }
+
+  async getObjectUrl(
+    path: string,
+    mimeType?: string,
+    onProgress?: ProgressHandler,
+  ): Promise<string> {
+    return (await this.getSource()).getObjectUrl(path, mimeType, onProgress);
+  }
+
+  async invalidateObjectUrl(path: string): Promise<void> {
+    const source = await this.getSource();
+    await source.invalidateObjectUrl?.(path);
+  }
+
+  async clear(): Promise<void> {
+    const source = this.inner;
+    const cleanup = this.cleanupOpfs;
+    this.inner = null;
+    this.ready = null;
+    this.cleanupOpfs = null;
+    await source?.clear();
+    await cleanup?.();
+  }
+}
+
+export class TarGzDataSourceLocal extends BaseTarGzDataSource {
+  private readonly file: File;
+
   constructor(
     file: File,
     onProgress?: ProgressHandler,
     limitOverrides?: Partial<DataSourceSafetyLimits>,
   ) {
-    const limits = resolveSafetyLimits(limitOverrides);
-    const bufferPromise = (async () => {
-      onProgress?.({ phase: 'download', loaded: 0, total: file.size, message: 'Reading tar.gz' });
-      onProgress?.({ phase: 'gunzip', loaded: 0, total: file.size, message: 'Decompressing' });
-      const unzipped = await gunzipBounded(file.stream(), file.size, limits);
-      return unzipped;
-    })();
-    super(bufferPromise, limitOverrides);
+    super(onProgress, limitOverrides);
+    this.file = file;
+  }
+
+  protected async openGzipStream(): Promise<{
+    stream: ReadableStream<Uint8Array>;
+    compressedSize?: number;
+  }> {
+    this.onProgress?.({
+      phase: 'download',
+      loaded: 0,
+      total: this.file.size,
+      message: 'Reading tar.gz',
+    });
+    this.onProgress?.({
+      phase: 'gunzip',
+      loaded: 0,
+      total: this.file.size,
+      message: 'Decompressing',
+    });
+    return { stream: this.file.stream(), compressedSize: this.file.size };
   }
 }
 
-export class TarGzDataSourceHttp extends TarBufferDataSource {
+export class TarGzDataSourceHttp extends BaseTarGzDataSource {
+  private readonly url: string;
+
   constructor(
     url: string,
     onProgress?: ProgressHandler,
     limitOverrides?: Partial<DataSourceSafetyLimits>,
   ) {
-    const limits = resolveSafetyLimits(limitOverrides);
-    const bufferPromise = (async () => {
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`Failed to fetch ${url}: ${res.status}`);
-      const total = Number(res.headers.get('content-length') || 0);
-      if (!res.body) throw new Error(`Failed to fetch ${url}: response body is not readable`);
-      onProgress?.({
-        phase: 'download',
-        loaded: 0,
-        total,
-        message: 'Downloading tar.gz',
-      });
-      onProgress?.({
-        phase: 'gunzip',
-        loaded: 0,
-        total,
-        message: 'Decompressing',
-      });
-      const unzipped = await gunzipBounded(res.body, total || undefined, limits);
-      return unzipped;
-    })();
-    super(bufferPromise, limitOverrides);
+    super(onProgress, limitOverrides);
+    this.url = url;
+  }
+
+  protected async openGzipStream(): Promise<{
+    stream: ReadableStream<Uint8Array>;
+    compressedSize?: number;
+  }> {
+    const res = await fetch(this.url);
+    if (!res.ok) throw new Error(`Failed to fetch ${this.url}: ${res.status}`);
+    const total = Number(res.headers.get('content-length') || 0);
+    if (!res.body) throw new Error(`Failed to fetch ${this.url}: response body is not readable`);
+    this.onProgress?.({
+      phase: 'download',
+      loaded: 0,
+      total,
+      message: 'Downloading tar.gz',
+    });
+    this.onProgress?.({
+      phase: 'gunzip',
+      loaded: 0,
+      total,
+      message: 'Decompressing',
+    });
+    return { stream: res.body, compressedSize: total || undefined };
   }
 }
 
 /**
- * 远程 tar 文件数据源
+ * Remote TAR DataSource backed by HTTP Range requests (with OPFS streaming for
+ * large media entries and seamless fallback when the server ignores Range).
  *
- * 策略：直接下载整个 tar 文件到内存，然后解析索引。
- * 这比复杂的分片加载更简单可靠。
- *
- * 对于大文件，建议服务端使用 zip 格式（有中央目录索引，支持按需加载）。
- * tar 格式适合小型数据集（< 100MB）。
+ * When the server responds with HTTP 206 Partial Content, indexing walks only
+ * the 512-byte TAR headers via a 64 KiB read-ahead window (skipping file
+ * payloads completely), `readRange()` serves Parquet byte ranges directly via
+ * single HTTP Range requests, and `getObjectUrl()` streams large entries into
+ * OPFS rather than the JS heap.
  */
-export class TarDataSourceHttp extends TarBufferDataSource {
+class TarRangeHttpDataSource extends BaseTarDataSource {
+  private readonly url: string;
+  private totalSize: number | null;
+  private maxObservedEnd: number;
+  private initialWindow: Uint8Array | null;
+  private indexPromise: Promise<void> | null = null;
+  private readonly opfsFiles = new Map<string, OpfsTempFile>();
+  private readonly opfsLoading = new Map<string, Promise<OpfsTempFile | null>>();
+
+  constructor(
+    url: string,
+    totalSize: number | null,
+    initialWindow: Uint8Array,
+    limitOverrides?: Partial<DataSourceSafetyLimits>,
+  ) {
+    super(limitOverrides);
+    this.url = url;
+    this.totalSize = totalSize;
+    this.maxObservedEnd = initialWindow.length;
+    this.initialWindow = initialWindow;
+  }
+
+  private async fetchRangeExact(start: number, endExclusive: number): Promise<Uint8Array> {
+    if (endExclusive <= start) return new Uint8Array(0);
+    const expectedLength = endExclusive - start;
+    const res = await fetch(this.url, {
+      headers: { Range: `bytes=${start}-${endExclusive - 1}` },
+    });
+    if (res.status === 416) {
+      // Requested start is at or past EOF.
+      return new Uint8Array(0);
+    }
+    if (!res.ok) throw new Error(`Failed to fetch ${this.url}: ${res.status}`);
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (res.status !== 206) {
+      this.totalSize = bytes.length;
+      this.maxObservedEnd = Math.max(this.maxObservedEnd, bytes.length);
+      return bytes.subarray(start, Math.min(endExclusive, bytes.length));
+    }
+    const match = CONTENT_RANGE_TOTAL_RE.exec((res.headers.get('content-range') || '').trim());
+    if (match) {
+      const declaredTotal = Number(match[3]);
+      if (Number.isSafeInteger(declaredTotal) && declaredTotal >= 0) {
+        this.totalSize = declaredTotal;
+      }
+    }
+    this.maxObservedEnd = Math.max(this.maxObservedEnd, start + bytes.length);
+    if (bytes.length < expectedLength) {
+      // Server clamped the 206 range at EOF.
+      this.totalSize = start + bytes.length;
+    }
+    return bytes;
+  }
+
+  protected async ensureIndex(onProgress?: ProgressHandler): Promise<void> {
+    if (this.indexed) return;
+    if (this.indexPromise) {
+      await this.indexPromise;
+      return;
+    }
+
+    this.indexPromise = (async () => {
+      let windowStart = 0;
+      let windowBytes = this.initialWindow ?? new Uint8Array(0);
+      let windowSize = TAR_RANGE_MIN_WINDOW_BYTES;
+      let hitsInWindow = 0;
+      this.initialWindow = null;
+
+      const readSlice = async (start: number, length: number): Promise<Uint8Array> => {
+        const boundedEnd =
+          this.totalSize !== null ? Math.min(this.totalSize, start + length) : start + length;
+        if (boundedEnd <= start) return new Uint8Array(0);
+        if (start >= windowStart && boundedEnd <= windowStart + windowBytes.length) {
+          hitsInWindow += 1;
+          return windowBytes.subarray(start - windowStart, boundedEnd - windowStart);
+        }
+        windowSize =
+          hitsInWindow >= 2
+            ? Math.min(TAR_RANGE_WINDOW_BYTES, windowSize * 2)
+            : TAR_RANGE_MIN_WINDOW_BYTES;
+        hitsInWindow = 0;
+        const desiredEnd = Math.max(boundedEnd, start + windowSize);
+        const fetchEnd =
+          this.totalSize !== null ? Math.min(this.totalSize, desiredEnd) : desiredEnd;
+        windowBytes = await this.fetchRangeExact(start, fetchEnd);
+        windowStart = start;
+        return windowBytes.subarray(0, Math.min(length, windowBytes.length));
+      };
+
+      await indexTarFromReader(
+        this.totalSize,
+        readSlice,
+        this.limits,
+        (entry) => this.addEntry(entry),
+        onProgress,
+        {
+          getKnownTotal: () => this.totalSize,
+          getMaxObservedEnd: () => this.maxObservedEnd,
+        },
+      );
+      this.finalizeDatasetRootPrefix();
+      this.indexed = true;
+    })();
+
+    try {
+      await this.indexPromise;
+    } finally {
+      this.indexPromise = null;
+    }
+  }
+
+  protected async readEntry(path: string, onProgress?: ProgressHandler): Promise<Uint8Array> {
+    await this.ensureIndex(onProgress);
+    const entry = this.entries.get(this.resolvePath(path));
+    if (!entry) throw fileNotFoundError(path, 'tar');
+    assertMaterializable(path, entry.size, this.limits);
+    if (entry.size === 0) return new Uint8Array(0);
+    onProgress?.({ phase: 'read', loaded: 0, total: entry.size, message: path });
+    const bytes = await this.fetchRangeExact(entry.offset, entry.offset + entry.size);
+    if (bytes.byteLength < entry.size) {
+      throw new DataSourceSafetyError('ARCHIVE_TRUNCATED', 'TAR entry exceeds archive bounds', {
+        path: entry.path,
+        offset: entry.offset,
+        size: entry.size,
+        archiveSize: entry.offset + bytes.byteLength,
+      });
+    }
+    onProgress?.({ phase: 'read', loaded: bytes.byteLength, total: entry.size, message: path });
+    return bytes;
+  }
+
+  async readRange(path: string, start: number, end?: number): Promise<ByteRangeResult> {
+    await this.ensureIndex();
+    const entry = this.entries.get(this.resolvePath(path));
+    if (!entry) throw fileNotFoundError(path, 'tar');
+    const size = entry.size;
+    const from = start < 0 ? Math.max(0, size + start) : Math.min(start, size);
+    const to = start < 0 || end === undefined ? size : Math.max(from, Math.min(end, size));
+    if (to <= from) return { bytes: new Uint8Array(0), start: from, size };
+    assertMaterializable(path, to - from, this.limits);
+    const bytes = await this.fetchRangeExact(entry.offset + from, entry.offset + to);
+    return { bytes, start: from, size };
+  }
+
+  private async streamEntryToOpfs(
+    resolved: string,
+    entry: TarEntryMeta,
+    mimeType: string,
+    onProgress?: ProgressHandler,
+  ): Promise<OpfsTempFile | null> {
+    const existing = this.opfsFiles.get(resolved);
+    if (existing) {
+      this.opfsFiles.delete(resolved);
+      this.opfsFiles.set(resolved, existing);
+      return existing;
+    }
+    const pending = this.opfsLoading.get(resolved);
+    if (pending) return pending;
+
+    const task = (async () => {
+      const { getOpfsDirectory, streamToOpfsFile } = await loadOpfsTemp();
+      const dir = await getOpfsDirectory();
+      if (!dir) return null;
+      const res = await fetch(this.url, {
+        headers: { Range: `bytes=${entry.offset}-${entry.offset + entry.size - 1}` },
+      });
+      if (!res.ok) throw new Error(`Failed to fetch ${this.url}: ${res.status}`);
+      if (!res.body || res.status !== 206) {
+        await res.body?.cancel().catch(() => undefined);
+        return null;
+      }
+      const opfs = await streamToOpfsFile(res.body, {
+        prefix: 'tar-entry',
+        expectedBytes: entry.size,
+        maxBytes: this.limits.maxArchiveEntryBytes,
+        mimeType,
+        phase: 'download',
+        message: resolved,
+        onProgress,
+      });
+      if (!opfs) return null;
+      while (this.opfsFiles.size >= MAX_OPFS_ENTRY_CACHE) {
+        const oldestKey = this.opfsFiles.keys().next().value as string | undefined;
+        if (oldestKey === undefined) break;
+        const oldest = this.opfsFiles.get(oldestKey);
+        this.opfsFiles.delete(oldestKey);
+        await oldest?.cleanup();
+      }
+      this.opfsFiles.set(resolved, opfs);
+      return opfs;
+    })();
+    this.opfsLoading.set(resolved, task);
+    try {
+      return await task;
+    } finally {
+      if (this.opfsLoading.get(resolved) === task) {
+        this.opfsLoading.delete(resolved);
+      }
+    }
+  }
+
+  override async getObjectUrl(
+    path: string,
+    mimeType?: string,
+    onProgress?: ProgressHandler,
+  ): Promise<string> {
+    await this.ensureIndex(onProgress);
+    const resolved = this.resolvePath(path);
+    const type = mimeType || 'application/octet-stream';
+    const cacheKey = `${type}:${resolved}`;
+    const cached = this.objectUrlCache.get(cacheKey);
+    if (cached) return cached;
+    const loading = this.objectUrlLoading.get(cacheKey);
+    if (loading) return loading;
+
+    const promise = (async () => {
+      const entry = this.entries.get(resolved);
+      if (!entry) throw fileNotFoundError(path, 'tar');
+      if (entry.size > OPFS_ENTRY_THRESHOLD_BYTES) {
+        const opfs = await this.streamEntryToOpfs(resolved, entry, type, onProgress);
+        if (opfs) {
+          const blob =
+            type && opfs.file.type !== type ? opfs.file.slice(0, opfs.file.size, type) : opfs.file;
+          const url = URL.createObjectURL(blob);
+          this.objectUrlCache.set(cacheKey, url);
+          return url;
+        }
+      }
+      const bytes = await this.readEntry(path, onProgress);
+      const blob = new Blob([toSafeBuffer(bytes)], { type });
+      const url = URL.createObjectURL(blob);
+      this.objectUrlCache.set(cacheKey, url);
+      return url;
+    })();
+    this.objectUrlLoading.set(cacheKey, promise);
+    try {
+      return await promise;
+    } finally {
+      this.objectUrlLoading.delete(cacheKey);
+    }
+  }
+
+  override async clear(): Promise<void> {
+    super.clear();
+    this.opfsLoading.clear();
+    const toCleanup = [...this.opfsFiles.values()];
+    this.opfsFiles.clear();
+    await Promise.all(toCleanup.map((item) => item.cleanup()));
+  }
+}
+
+export class TarDataSourceHttp implements DataSource {
+  private readonly url: string;
+  private readonly onProgress?: ProgressHandler;
+  private readonly limitOverrides?: Partial<DataSourceSafetyLimits>;
+  private readonly limits: Readonly<DataSourceSafetyLimits>;
+  private inner: DataSource | null = null;
+  private ready: Promise<DataSource> | null = null;
+  private cleanupOpfs: (() => Promise<void>) | null = null;
+
   constructor(
     url: string,
     onProgress?: ProgressHandler,
     limitOverrides?: Partial<DataSourceSafetyLimits>,
   ) {
-    const limits = resolveSafetyLimits(limitOverrides);
-    const bufferPromise = (async () => {
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`Failed to fetch ${url}: ${res.status}`);
-      const total = Number(res.headers.get('content-length') || 0);
-      assertMaterializable('remote tar', total || undefined, limits);
-      if (!res.body) throw new Error(`Failed to fetch ${url}: response body is not readable`);
-      const reader = res.body.getReader();
-      const chunks: Uint8Array[] = [];
-      let loaded = 0;
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        loaded += value.byteLength;
-        if (loaded > limits.maxMaterializedBytes) {
-          await reader.cancel();
-          throw new DataSourceSafetyError(
-            'MATERIALIZED_SIZE_LIMIT',
-            'Remote TAR exceeded the in-memory size limit while downloading',
-            { loaded, limit: limits.maxMaterializedBytes },
+    this.url = url;
+    this.onProgress = onProgress;
+    this.limitOverrides = limitOverrides;
+    this.limits = resolveSafetyLimits(limitOverrides);
+  }
+
+  private async getSource(): Promise<DataSource> {
+    if (this.inner) return this.inner;
+    if (!this.ready) {
+      this.ready = this.openSource()
+        .then((source) => {
+          this.inner = source;
+          return source;
+        })
+        .catch((error) => {
+          this.ready = null;
+          throw error;
+        });
+    }
+    return this.ready;
+  }
+
+  private async openSource(): Promise<DataSource> {
+    let res = await fetch(this.url, {
+      headers: { Range: `bytes=0-${TAR_RANGE_WINDOW_BYTES - 1}` },
+    });
+    if (!res.ok) throw new Error(`Failed to fetch ${this.url}: ${res.status}`);
+
+    if (res.status === 206) {
+      const match = CONTENT_RANGE_TOTAL_RE.exec((res.headers.get('content-range') || '').trim());
+      if (match) {
+        const rangeStart = Number(match[1]);
+        const totalSize = Number(match[3]);
+        if (rangeStart === 0 && Number.isSafeInteger(totalSize) && totalSize >= 0) {
+          const initialWindow = new Uint8Array(await res.arrayBuffer());
+          return new TarRangeHttpDataSource(
+            this.url,
+            totalSize,
+            initialWindow,
+            this.limitOverrides,
           );
         }
-        chunks.push(value);
-        onProgress?.({ phase: 'download', loaded, total, message: 'Downloading tar...' });
+        // Unexpected non-zero range start: never treat a 206 body as a complete 200 archive.
+        await res.body?.cancel().catch(() => undefined);
+        res = await fetch(this.url);
+        if (!res.ok) throw new Error(`Failed to fetch ${this.url}: ${res.status}`);
+      } else {
+        // Server returned 206 Partial Content without a readable `Content-Range`
+        // (common on S3/COS/OSS buckets where CORS omits `Content-Range` from
+        // `Access-Control-Expose-Headers`). Keep using HTTP Range indexing with
+        // unknown total size until EOF rather than mistaking the 64 KiB slice
+        // for the whole archive.
+        const initialWindow = new Uint8Array(await res.arrayBuffer());
+        const inferredTotal =
+          initialWindow.length < TAR_RANGE_WINDOW_BYTES ? initialWindow.length : null;
+        return new TarRangeHttpDataSource(
+          this.url,
+          inferredTotal,
+          initialWindow,
+          this.limitOverrides,
+        );
       }
-      const result = new Uint8Array(loaded);
-      let offset = 0;
-      for (const chunk of chunks) {
-        result.set(chunk, offset);
-        offset += chunk.length;
+    }
+
+    // Fallback when the server ignored Range and returned 200 OK.
+    const total = Number(res.headers.get('content-length') || 0);
+    if (!res.body) throw new Error(`Failed to fetch ${this.url}: response body is not readable`);
+
+    // Prefer OPFS disk-backed storage for full downloads when available and no
+    // explicit in-memory override was requested.
+    if (this.limitOverrides?.maxMaterializedBytes === undefined) {
+      const { streamToOpfsFile } = await loadOpfsTemp();
+      const opfs = await streamToOpfsFile(res.body, {
+        prefix: 'remote-tar',
+        expectedBytes: total || undefined,
+        maxBytes: this.limits.maxArchiveTotalBytes,
+        phase: 'download',
+        message: 'Downloading tar...',
+        onProgress: this.onProgress,
+      });
+      if (opfs) {
+        this.cleanupOpfs = opfs.cleanup;
+        return new TarDataSourceLocal(opfs.file, this.limitOverrides);
       }
-      return result;
-    })();
-    super(bufferPromise, limitOverrides);
+    }
+
+    assertMaterializable('remote tar', total || undefined, this.limits);
+    const reader = res.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let loaded = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      loaded += value.byteLength;
+      if (loaded > this.limits.maxMaterializedBytes) {
+        await reader.cancel();
+        throw new DataSourceSafetyError(
+          'MATERIALIZED_SIZE_LIMIT',
+          'Remote TAR exceeded the in-memory size limit while downloading',
+          { loaded, limit: this.limits.maxMaterializedBytes },
+        );
+      }
+      chunks.push(value);
+      this.onProgress?.({ phase: 'download', loaded, total, message: 'Downloading tar...' });
+    }
+    const result = new Uint8Array(loaded);
+    let offset = 0;
+    for (const chunk of chunks) {
+      result.set(chunk, offset);
+      offset += chunk.length;
+    }
+    return new TarBufferDataSource(result, this.limitOverrides);
+  }
+
+  async exists(path: string): Promise<boolean> {
+    return (await this.getSource()).exists(path);
+  }
+
+  async listPaths(): Promise<string[]> {
+    const source = await this.getSource();
+    return source.listPaths ? source.listPaths() : [];
+  }
+
+  async readText(path: string, onProgress?: ProgressHandler): Promise<string> {
+    return (await this.getSource()).readText(path, onProgress);
+  }
+
+  async readBytes(path: string, onProgress?: ProgressHandler): Promise<Uint8Array> {
+    return (await this.getSource()).readBytes(path, onProgress);
+  }
+
+  async readRange(path: string, start: number, end?: number): Promise<ByteRangeResult> {
+    const source = await this.getSource();
+    if (source.readRange) return source.readRange(path, start, end);
+    const bytes = await source.readBytes(path);
+    const from = start < 0 ? Math.max(0, bytes.length + start) : Math.min(start, bytes.length);
+    const to =
+      start < 0 || end === undefined ? bytes.length : Math.max(from, Math.min(end, bytes.length));
+    return { bytes: bytes.subarray(from, to), start: from, size: bytes.length };
+  }
+
+  async getObjectUrl(
+    path: string,
+    mimeType?: string,
+    onProgress?: ProgressHandler,
+  ): Promise<string> {
+    return (await this.getSource()).getObjectUrl(path, mimeType, onProgress);
+  }
+
+  async invalidateObjectUrl(path: string): Promise<void> {
+    const source = await this.getSource();
+    await source.invalidateObjectUrl?.(path);
+  }
+
+  async clear(): Promise<void> {
+    const source = this.inner;
+    const cleanup = this.cleanupOpfs;
+    this.inner = null;
+    this.ready = null;
+    this.cleanupOpfs = null;
+    await source?.clear();
+    await cleanup?.();
   }
 }

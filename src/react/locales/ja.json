@@ -30,7 +30,7 @@
     "back": "戻る",
     "error": "エラーが発生しました",
     "hint": "ヒント",
-    "hintArchiveUrl": ".zip/.tar/.tar.gz/.tgz の直接URLを指定するか、サーバーで Content-Disposition によりファイル名を返してください。",
+    "hintArchiveUrl": ".zip/.tar/.lerobot/.tar.gz/.tgz の直接URLを指定するか、サーバーで Content-Disposition によりファイル名を返してください。",
     "initializing": "初期化中...",
     "loadingLayout": "レイアウトを読み込み中...",
     "firstLoadNote": "初回読み込みには数秒かかる場合があります。",
@@ -659,8 +659,8 @@
       "restoreButton": "再認可して開く",
       "sources": {
         "dir": "ローカルディレクトリを開く（meta/data/videos）",
-        "localArchive": "ローカルアーカイブを開く（.zip/.tar/.tar.gz/.tgz）",
-        "remoteArchive": "リモートアーカイブ URL（.zip/.tar/.tar.gz/.tgz）",
+        "localArchive": "ローカルアーカイブを開く（.zip/.tar/.lerobot/.tar.gz/.tgz）",
+        "remoteArchive": "リモートアーカイブ URL（.zip/.tar/.lerobot/.tar.gz/.tgz）",
         "browseSamples": "サンプルを閲覧"
       },
       "samples": {
@@ -703,7 +703,7 @@
         "description": "ローカル、アーカイブ、リモート URL、サンプルをワンクリックで開けます。"
       },
       "dropToOpen": "LeRobot データセットを開くにはここにドロップ",
-      "dropHint": "ローカルフォルダまたはアーカイブ（.zip, .tar, .tar.gz）に対応",
+      "dropHint": "ローカルフォルダまたはアーカイブ（.zip, .tar, .lerobot, .tar.gz）に対応",
       "dropDirectoryUnsupported": "このブラウザでは「{{name}}」をフォルダとして読み取れません。ローカルディレクトリを開くか、.zip/.tar に圧縮してからドロップしてください。",
       "attribution": "{{company}} が開発・オープンソース化"
     }
@@ -796,7 +796,7 @@
   "validation": {
     "urlRequired": "URL は必須です",
     "invalidUrl": "有効な HTTP/HTTPS URL を入力してください",
-    "unsupportedFormat": "未対応の形式です（.zip/.tar/.tar.gz/.tgz が必要）",
+    "unsupportedFormat": "未対応の形式です（.zip/.tar/.lerobot/.tar.gz/.tgz が必要）",
     "browserNotSupported": "お使いのブラウザはローカルディレクトリに直接アクセスできません。Chrome/Edge をご利用か、アーカイブをアップロードしてください。"
   },
   "source": {

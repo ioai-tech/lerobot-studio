@@ -16,7 +16,7 @@ export function getArchiveKindFromUrl(rawUrl: string): ArchiveKind | null {
   // Prefer pathname-based detection (most reliable)
   const pathLower = getPathLower(rawUrl);
   if (pathLower.endsWith('.tar.gz') || pathLower.endsWith('.tgz')) return 'targz';
-  if (pathLower.endsWith('.tar')) return 'tar';
+  if (pathLower.endsWith('.tar') || pathLower.endsWith('.lerobot')) return 'tar';
   if (pathLower.endsWith('.zip')) return 'zip';
 
   // Fallback: sometimes the real filename is in query params (e.g. ?filename=xxx.zip)
@@ -25,7 +25,7 @@ export function getArchiveKindFromUrl(rawUrl: string): ArchiveKind | null {
   const fullLower = rawUrl.split('#')[0].toLowerCase();
   if (fullLower.includes('.tar.gz') || fullLower.includes('.tgz')) return 'targz';
   // Note: check ".tar" after ".tar.gz" to avoid misclassifying targz
-  if (fullLower.includes('.tar')) return 'tar';
+  if (fullLower.includes('.tar') || fullLower.includes('.lerobot')) return 'tar';
   if (fullLower.includes('.zip')) return 'zip';
 
   return null;
@@ -34,7 +34,7 @@ export function getArchiveKindFromUrl(rawUrl: string): ArchiveKind | null {
 export function getArchiveKindFromFile(file: File): ArchiveKind | null {
   const name = file.name.toLowerCase();
   if (name.endsWith('.tar.gz') || name.endsWith('.tgz')) return 'targz';
-  if (name.endsWith('.tar')) return 'tar';
+  if (name.endsWith('.tar') || name.endsWith('.lerobot')) return 'tar';
   if (name.endsWith('.zip')) return 'zip';
   return null;
 }
@@ -44,7 +44,7 @@ export function getArchiveKindFromHeaders(headers: Headers): ArchiveKind | null 
   const cd = headers.get('content-disposition') || '';
   const cdLower = cd.toLowerCase();
   if (cdLower.includes('.tar.gz') || cdLower.includes('.tgz')) return 'targz';
-  if (cdLower.includes('.tar')) return 'tar';
+  if (cdLower.includes('.tar') || cdLower.includes('.lerobot')) return 'tar';
   if (cdLower.includes('.zip')) return 'zip';
 
   // Content-Type fallback. Compare the media type rather than using substring
@@ -101,12 +101,12 @@ export function createArchiveDataSourceFromUrl(
   options?: { accessMode?: RemoteArchiveAccessMode },
 ): DataSource {
   const kind = knownKind || getArchiveKindFromUrl(url);
-  if (!kind) throw new Error('Unsupported archive type (need .zip/.tar/.tar.gz/.tgz)');
+  if (!kind) throw new Error('Unsupported archive type (need .zip/.tar/.lerobot/.tar.gz/.tgz)');
   if (options?.accessMode === 'full') {
     return new RemoteFullArchiveDataSource(url, kind, onProgress);
   }
   if (kind === 'targz') return new TarGzDataSourceHttp(url, onProgress);
-  if (kind === 'tar') return new TarDataSourceHttp(url);
+  if (kind === 'tar') return new TarDataSourceHttp(url, onProgress);
   return new ZipDataSourceHttp(url);
 }
 
@@ -116,7 +116,7 @@ export function createArchiveDataSourceFromFile(
   knownKind?: ArchiveKind,
 ): DataSource {
   const kind = knownKind || getArchiveKindFromFile(file);
-  if (!kind) throw new Error('Unsupported archive type (need .zip/.tar/.tar.gz/.tgz)');
+  if (!kind) throw new Error('Unsupported archive type (need .zip/.tar/.lerobot/.tar.gz/.tgz)');
   if (kind === 'targz') return new TarGzDataSourceLocal(file, onProgress);
   if (kind === 'tar') return new TarDataSourceLocal(file);
   return new ZipDataSourceLocal(file);

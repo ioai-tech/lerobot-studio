@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useContext, type ReactNode, type RefObject } from 'react';
 
 export type Theme = 'light' | 'dark' | 'system';
 
@@ -14,7 +14,7 @@ export interface ThemeProviderProps {
   children: ReactNode;
   controlledTheme?: Theme;
   /** Limits theme side effects to one embedded studio instance. */
-  rootElement?: HTMLElement | null;
+  rootElement?: HTMLElement | RefObject<HTMLElement | null> | null;
 }
 
 export const useTheme = () => {

@@ -1021,9 +1021,9 @@ export const LeRobotDataProvider: React.FC<{ children: React.ReactNode }> = ({ c
               const firstColumn = imageFeatureNames[0];
               const episodeKey = `${index}:${firstColumn}`;
 
-              // 先确保 Worker 已加载文件（Comlink 路径），再触发预加载
+              // 先确保 Worker 已加载文件（Comlink 路径，优先按需 range 窗口），再触发预加载
               imageService
-                .ensureFileLoaded(path, firstColumn)
+                .ensureFileLoaded(path, firstColumn, startRow)
                 .then(() => {
                   if (!isCurrent()) return;
                   return imageService.preloadEpisode(firstColumn, startRow, endRow, episodeKey);

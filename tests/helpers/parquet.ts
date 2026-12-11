@@ -189,3 +189,14 @@ export async function readFeatureDataRanged(
   );
   return extractFeatures(table, read.columns, 0, table.numRows);
 }
+
+export async function readParquetRanged(
+  source: import('@/core').RangedParquetSource,
+  fetchRange: import('@/core').ParquetRangeFetcher,
+  read: import('@/core').RangedParquetRead,
+) {
+  const { readRangedIPC } = await import('../../src/platform/workers/parquetDecode');
+  await ensureParquetWasm();
+  const { ParquetFile } = await import('parquet-wasm/esm');
+  return readRangedIPC((file) => ParquetFile.fromFile(file), source, fetchRange, read);
+}

@@ -372,7 +372,7 @@ export function LeRobotViewerContent({
           });
           return;
         }
-        const kind = getArchiveKindFromUrl(url) || pre.kind;
+        const kind = pre.kind || getArchiveKindFromUrl(url);
         if (!kind) {
           setResolvedSource(null);
           setResolveError({

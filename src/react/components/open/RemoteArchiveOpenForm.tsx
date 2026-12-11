@@ -48,6 +48,7 @@ export const RemoteArchiveOpenForm: React.FC<RemoteArchiveOpenFormProps> = ({
     const supported =
       pathnameLower.endsWith('.zip') ||
       pathnameLower.endsWith('.tar') ||
+      pathnameLower.endsWith('.lerobot') ||
       pathnameLower.endsWith('.tar.gz') ||
       pathnameLower.endsWith('.tgz');
     if (!supported) {
