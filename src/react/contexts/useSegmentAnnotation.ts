@@ -178,6 +178,8 @@ export function useSegmentAnnotation({
   const handledRefusalsRef = useRef(new Set<string>());
   const [history, setHistory] = useState<AnnotationHistory>(EMPTY_ANNOTATION_HISTORY);
   const [selectedSegmentId, setSelectedSegmentId] = useState<string | null>(null);
+  const selectedSegmentIdRef = useRef(selectedSegmentId);
+  selectedSegmentIdRef.current = selectedSegmentId;
   const [filter, setFilter] = useState<SegmentFilter>('all');
   /** The filter in effect (set below), for key handlers that step through what the list shows. */
   const effectiveFilterRef = useRef<SegmentFilter>('all');
@@ -553,11 +555,13 @@ export function useSegmentAnnotation({
   const selectSegment = useCallback(
     (id: string | null, options: { navigate?: boolean } = {}) => {
       if (id == null) {
+        selectedSegmentIdRef.current = null;
         setSelectedSegmentId(null);
         return;
       }
       const found = findSegment(docRef.current, id);
       if (!found) return;
+      selectedSegmentIdRef.current = id;
       setSelectedSegmentId(id);
       if (options.navigate === false) return;
       if (found.episodeIndex === selectedEpisodeIndex) {
@@ -960,9 +964,8 @@ export function useSegmentAnnotation({
         showNotice(all.length === 0 ? 'segments.notice.none' : 'segments.emptyFilter');
         return false;
       }
-      const position = selectedSegmentId
-        ? all.findIndex((item) => item.segment.id === selectedSegmentId)
-        : -1;
+      const currentId = selectedSegmentIdRef.current;
+      const position = currentId ? all.findIndex((item) => item.segment.id === currentId) : -1;
       if (position < 0) {
         // Start from the playhead: the first segment after it (or before it for K).
         const frame = getFrameIndex();
@@ -983,14 +986,7 @@ export function useSegmentAnnotation({
       selectSegment(target.segment.id);
       return true;
     },
-    [
-      getFrameIndex,
-      segmentOrder,
-      selectSegment,
-      selectedEpisodeIndex,
-      selectedSegmentId,
-      showNotice,
-    ],
+    [getFrameIndex, segmentOrder, selectSegment, selectedEpisodeIndex, showNotice],
   );
 
   const toggleLoop = useCallback(() => setLoop((previous) => !previous), []);
