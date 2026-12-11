@@ -159,6 +159,8 @@ export function useSegmentAnnotation({
   pausePlayback,
 }: UseSegmentAnnotationOptions) {
   const [config, setConfig] = useState<AnnotationConfig>({});
+  const configRef = useRef(config);
+  configRef.current = config;
   const [localDoc, setLocalDoc] = useState<AnnotationDocument>(EMPTY_ANNOTATION_DOCUMENT);
   /**
    * Controlled mode: changes sent to the host that its `value` does not show
@@ -193,7 +195,22 @@ export function useSegmentAnnotation({
   const saveState = annotation?.saveState;
   const fields = config.fields;
 
-  const configure = useCallback((next: AnnotationConfig) => setConfig(next), []);
+  const configure = useCallback((next: AnnotationConfig) => {
+    const prev = configRef.current;
+    if (
+      Object.is(prev.annotation, next.annotation) &&
+      Object.is(prev.readOnly, next.readOnly) &&
+      Object.is(prev.fields, next.fields) &&
+      Object.is(prev.markers, next.markers) &&
+      Object.is(prev.markerLanes, next.markerLanes) &&
+      Object.is(prev.overlaySegments, next.overlaySegments) &&
+      Object.is(prev.segmentReview, next.segmentReview)
+    ) {
+      return;
+    }
+    configRef.current = next;
+    setConfig(next);
+  }, []);
 
   const lengths = useMemo(
     () => new Map(episodes.map((episode) => [episode.episode_index, episode.length])),
@@ -305,8 +322,6 @@ export function useSegmentAnnotation({
 
   const docRef = useRef(doc);
   docRef.current = doc;
-  const configRef = useRef(config);
-  configRef.current = config;
 
   const createId = useCallback(
     () => (configRef.current.annotation?.createSegmentId ?? defaultSegmentId)(),

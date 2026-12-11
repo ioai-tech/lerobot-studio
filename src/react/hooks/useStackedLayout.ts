@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 
 /** Container width (px) below which the episode sidebar stacks under the player. */
 export const STACKED_LAYOUT_MAX_WIDTH_PX = 640;
@@ -27,15 +27,23 @@ export const EDITING_MIN_WIDTH_PX = 768;
  */
 export function useNarrowerThan(ref: RefObject<HTMLElement | null>, px: number): boolean {
   const [narrow, setNarrow] = useState(false);
+  const narrowRef = useRef(narrow);
+  narrowRef.current = narrow;
   useIsomorphicLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const below = (width: number) => Number.isFinite(width) && width > 0 && width < px;
-    setNarrow(below(el.getBoundingClientRect().width));
+    const update = (width: number) => {
+      const next = Number.isFinite(width) && width > 0 && width < px;
+      if (narrowRef.current !== next) {
+        narrowRef.current = next;
+        setNarrow(next);
+      }
+    };
+    update(el.getBoundingClientRect().width);
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver((entries) => {
       const entry = entries[0];
-      if (entry) setNarrow(below(entry.contentRect.width));
+      if (entry) update(entry.contentRect.width);
     });
     observer.observe(el);
     return () => observer.disconnect();
@@ -55,15 +63,20 @@ export function useElementSize(
   height: number;
 } {
   const [size, setSize] = useState({ width: 0, height: 0 });
+  const sizeRef = useRef(size);
+  sizeRef.current = size;
   useIsomorphicLayoutEffect(() => {
     const el = ref.current;
     if (!el || !enabled) return;
-    const update = (width: number, height: number) =>
-      setSize((prev) =>
-        prev.width === Math.round(width) && prev.height === Math.round(height)
-          ? prev
-          : { width: Math.round(width), height: Math.round(height) },
-      );
+    const update = (width: number, height: number) => {
+      const w = Math.round(width);
+      const h = Math.round(height);
+      if (sizeRef.current.width !== w || sizeRef.current.height !== h) {
+        const next = { width: w, height: h };
+        sizeRef.current = next;
+        setSize(next);
+      }
+    };
     update(el.clientWidth, el.clientHeight);
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(() => update(el.clientWidth, el.clientHeight));

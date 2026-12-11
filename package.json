@@ -1,7 +1,7 @@
 {
   "name": "@ioai/lerobot-studio",
   "private": false,
-  "version": "1.9.3",
+  "version": "1.9.4",
   "type": "module",
   "packageManager": "npm@11.7.0",
   "scripts": {
@@ -15,7 +15,9 @@
     "i18n:keys": "node scripts/generate-message-keys.mjs",
     "api:report": "api-extractor run --local",
     "api:report:check": "api-extractor run",
-    "check:package": "npm run api:report:check && publint && attw --pack . --profile esm-only --exclude-entrypoints ./style.css ./index.css && npm run verify:npm-consumer",
+    "check:lib-radix-compat": "node scripts/check-lib-radix-compat.mjs",
+    "check:package": "npm run check:lib-radix-compat && npm run api:report:check && publint && attw --pack . --profile esm-only --exclude-entrypoints ./style.css ./index.css && npm run verify:npm-consumer",
+    "test:lib-compat": "node scripts/test-lib-compat.mjs",
     "check:bundle-size": "node scripts/check-bundle-size.mjs",
     "sbom": "npm sbom --sbom-format cyclonedx > sbom.cdx.json",
     "changeset": "changeset",

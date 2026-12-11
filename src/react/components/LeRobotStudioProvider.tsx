@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, type RefObject } from 'react';
 import { cn, PortalContainerProvider, TooltipProvider } from '@/ui';
 import { ThemeProvider } from '../contexts/ThemeProvider';
 import { LoadingProvider } from '../contexts/LoadingContext';
@@ -18,7 +18,7 @@ function ThemeTokens({
   root,
   tokens,
 }: {
-  root: HTMLElement | null;
+  root: HTMLElement | RefObject<HTMLElement | null> | null;
   tokens: LeRobotThemeTokens | undefined;
 }) {
   const { resolvedTheme } = useTheme();
@@ -77,7 +77,7 @@ function StudioTree({
   themeTokens?: LeRobotThemeTokens;
   children: React.ReactNode;
   showToaster: boolean;
-  portalContainer: HTMLElement | null;
+  portalContainer: HTMLElement | RefObject<HTMLElement | null> | null;
 }) {
   return (
     <PortalContainerProvider container={portalContainer}>
@@ -111,14 +111,14 @@ export const LeRobotStudioProvider: React.FC<LeRobotStudioProviderProps> = ({
   showToaster = true,
   wrapRoot = true,
 }) => {
-  const [rootEl, setRootEl] = useState<HTMLElement | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
   // Keys keep working after the focused control goes away (a delete, a merge, an undo).
-  useFocusRecovery(rootEl);
+  useFocusRecovery(rootRef);
 
   return (
     <I18nProvider forcedLanguage={language} messages={messages}>
       <ScopedRoot
-        ref={setRootEl}
+        ref={rootRef}
         className={cn(
           'lerobot-root h-full w-full bg-background text-foreground outline-none',
           wrapRoot && 'relative',
@@ -129,7 +129,7 @@ export const LeRobotStudioProvider: React.FC<LeRobotStudioProviderProps> = ({
           theme={theme}
           themeTokens={themeTokens}
           showToaster={showToaster}
-          portalContainer={rootEl}
+          portalContainer={rootRef}
         >
           {children}
         </StudioTree>

@@ -58,6 +58,8 @@ export default defineConfig([
             'buttonVariants',
             'tabsListVariants',
             'usePortalContainer',
+            'usePortalContainerTarget',
+            'resolvePortalContainer',
             'metadata',
           ],
         },

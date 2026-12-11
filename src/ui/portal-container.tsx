@@ -1,12 +1,19 @@
 import * as React from 'react';
 
-const PortalContainerContext = React.createContext<HTMLElement | null>(null);
+export type PortalContainerTarget = HTMLElement | React.RefObject<HTMLElement | null> | null;
+
+const PortalContainerContext = React.createContext<PortalContainerTarget>(null);
+
+export function resolvePortalContainer(target: PortalContainerTarget): HTMLElement | null {
+  if (!target) return null;
+  return 'current' in target ? target.current : target;
+}
 
 export function PortalContainerProvider({
   container,
   children,
 }: {
-  container: HTMLElement | null;
+  container: PortalContainerTarget;
   children: React.ReactNode;
 }) {
   return (
@@ -15,12 +22,20 @@ export function PortalContainerProvider({
 }
 
 /**
+ * Returns the raw portal container target (an element or ref) provided by the
+ * nearest Studio root without reading `.current` during render.
+ */
+export function usePortalContainerTarget(): PortalContainerTarget {
+  return React.useContext(PortalContainerContext);
+}
+
+/**
  * Resolve the portal mount node for overlays.
  * Prefer the nearest Studio root provided via context so multi-instance embeds
  * keep Dialog/Menu/Tooltip inside the themed `.lerobot-root` tree (where `.dark` lives).
  */
 export function usePortalContainer(): HTMLElement | null {
-  const fromContext = React.useContext(PortalContainerContext);
+  const fromContext = resolvePortalContainer(React.useContext(PortalContainerContext));
   if (fromContext) return fromContext;
   if (typeof document === 'undefined') return null;
   return (

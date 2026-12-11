@@ -1,4 +1,4 @@
-import { useLayoutEffect } from 'react';
+import { useLayoutEffect, type RefObject } from 'react';
 import type { LeRobotThemeColors, LeRobotThemeTokens } from './hostTypes';
 
 const PROPERTIES: Record<keyof LeRobotThemeColors, string> = {
@@ -26,21 +26,25 @@ export function themeTokenProperties(
   return out;
 }
 
-/** Sets the host's theme tokens on the viewer root and removes them when they go away. */
+/**
+ * Sets the host's theme tokens on the viewer root and removes them when they go away.
+ * When a `RefObject` is passed, the target element must mount unconditionally.
+ */
 export function useThemeTokens(
-  root: HTMLElement | null,
+  root: HTMLElement | RefObject<HTMLElement | null> | null,
   tokens: LeRobotThemeTokens | undefined,
   scheme: 'light' | 'dark',
 ): void {
   const key = JSON.stringify(themeTokenProperties(tokens, scheme));
   useLayoutEffect(() => {
-    if (!root) return;
+    const el = root && 'current' in root ? root.current : root;
+    if (!el) return;
     const properties = JSON.parse(key) as Record<string, string>;
     for (const [property, value] of Object.entries(properties)) {
-      root.style.setProperty(property, value);
+      el.style.setProperty(property, value);
     }
     return () => {
-      for (const property of Object.keys(properties)) root.style.removeProperty(property);
+      for (const property of Object.keys(properties)) el.style.removeProperty(property);
     };
   }, [root, key]);
 }

@@ -112,18 +112,24 @@ export const DockviewLayout: React.FC = () => {
   const measured = box.width > 0;
   const [panelCount, setPanelCount] = useState(0);
 
+  const boxRef = useRef(box);
+  boxRef.current = box;
+
   useLayoutEffect(() => {
     const el = dockviewRef.current;
     if (!el) return;
     // A hidden container (width 0) keeps the last visible size: hiding and
     // showing the viewer does not rebuild its panels.
-    const update = (width: number, height: number) =>
-      width > 0 &&
-      setBox((prev) =>
-        prev.width === Math.round(width) && prev.height === Math.round(height)
-          ? prev
-          : { width: Math.round(width), height: Math.round(height) },
-      );
+    const update = (width: number, height: number) => {
+      if (width <= 0) return;
+      const w = Math.round(width);
+      const h = Math.round(height);
+      if (boxRef.current.width !== w || boxRef.current.height !== h) {
+        const next = { width: w, height: h };
+        boxRef.current = next;
+        setBox(next);
+      }
+    };
     update(el.clientWidth, el.clientHeight);
     const observer = new ResizeObserver((entries) => {
       const rect = entries[0]?.contentRect;

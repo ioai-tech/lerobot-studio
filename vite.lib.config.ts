@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import path from 'node:path';
 import { cssScopePlugin } from './scripts/vite/cssScopePlugin.ts';
+import { radixReact19CompatPlugin } from './scripts/vite/radixReact19CompatPlugin.ts';
 
 const parquetWasmModule = path
   .resolve(import.meta.dirname, './node_modules/parquet-wasm/esm/parquet_wasm.js')
@@ -39,6 +40,7 @@ export default defineConfig({
   publicDir: false,
   plugins: [
     explicitParquetWasmPlugin(),
+    radixReact19CompatPlugin(),
     react(),
     tailwindcss(),
     cssScopePlugin({ rootClass: 'lerobot-root' }),

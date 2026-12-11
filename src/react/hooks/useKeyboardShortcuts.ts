@@ -7,7 +7,7 @@ import {
   useLeRobotSubtask,
   useLeRobotUi,
 } from '../contexts/LeRobotContext';
-import { usePortalContainer } from '@/ui';
+import { resolvePortalContainer, usePortalContainerTarget } from '@/ui';
 import { fieldOptionForKey } from '@/core';
 import { isPageKeyTarget, isPlaybackShortcutBlocked } from './shortcutTarget';
 import { usePageKeys, type LeRobotKeyboardScope } from './pageKeys';
@@ -39,7 +39,7 @@ export const useKeyboardShortcuts = (
   enabled: boolean = true,
   scope: LeRobotKeyboardScope = 'auto',
 ) => {
-  const portalContainer = usePortalContainer();
+  const portalContainer = usePortalContainerTarget();
   const ownsPageKeys = usePageKeys(portalContainer, scope, enabled);
   const { episodes, getFrameIndex, isLoading, info } = useLeRobotData();
   const { selectedEpisodeIndex, selectEpisode } = useLeRobotSelection();
@@ -238,8 +238,8 @@ export const useKeyboardShortcuts = (
       // The element the key was pressed on, also inside a shadow root (the
       // window sees the shadow host as the target).
       const target = e.composedPath?.()[0] ?? e.target;
-      const inside =
-        !portalContainer || (target instanceof Node && portalContainer.contains(target));
+      const rootEl = resolvePortalContainer(portalContainer);
+      const inside = !rootEl || (target instanceof Node && rootEl.contains(target));
       // A key pressed on the page itself (focus on <body>: the viewer just opened,
       // the host navigated, a click landed where nothing takes focus) belongs to
       // one viewer only: the one shown that opened or was used last (F-01). A
@@ -256,7 +256,7 @@ export const useKeyboardShortcuts = (
       // Shift+. / Shift+,: the next / previous marker of a navigable marker row,
       // with or without the segment UI. Taken only when the episode has such a
       // row, so the keys stay the page's otherwise.
-      if (onPage || isSegmentShortcutTarget(target, portalContainer)) {
+      if (onPage || isSegmentShortcutTarget(target, rootEl)) {
         const step = matchMarkerStepKey(e);
         if (step && segmentsRef.current.stepMarker(step)) {
           e.preventDefault();
@@ -265,10 +265,7 @@ export const useKeyboardShortcuts = (
         }
       }
       // Segment keys exist only while the segment UI does (a plain viewer is unchanged).
-      if (
-        segmentsRef.current.active &&
-        (onPage || isSegmentShortcutTarget(target, portalContainer))
-      ) {
+      if (segmentsRef.current.active && (onPage || isSegmentShortcutTarget(target, rootEl))) {
         const id = matchSegmentShortcut(e);
         if (id) {
           if (runSegmentShortcut(id)) {
