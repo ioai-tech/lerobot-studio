@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 
 /**
  * Which keys a viewer takes besides the ones pressed while focus is inside it:
@@ -17,7 +17,7 @@ import { useCallback, useEffect, useRef, type RefObject } from 'react';
 export type LeRobotKeyboardScope = 'auto' | 'page' | 'viewer';
 
 type PageKeysEntry = {
-  root: HTMLElement | null;
+  getRoot: () => HTMLElement | null;
   scope: LeRobotKeyboardScope;
   /** Logical time of the last open or use (focus or pointer inside the viewer). */
   usedAt: number;
@@ -28,7 +28,7 @@ const viewers = new Set<PageKeysEntry>();
 let clock = 0;
 
 function isShown(entry: PageKeysEntry): boolean {
-  const root = entry.root;
+  const root = entry.getRoot();
   return Boolean(root && root.isConnected && root.getClientRects().length > 0);
 }
 
@@ -76,31 +76,49 @@ export function usePageKeys(
 ): () => boolean {
   const entryRef = useRef<PageKeysEntry | null>(null);
 
-  useEffect(() => {
+  const resolveRoot = useCallback(
+    () => (rootTarget && 'current' in rootTarget ? rootTarget.current : rootTarget),
+    [rootTarget],
+  );
+
+  // Register synchronously before paint so page-level keys work immediately on
+  // mount even when React 19 flushes passive effects asynchronously.
+  useLayoutEffect(() => {
     if (!enabled) return;
-    const root = rootTarget && 'current' in rootTarget ? rootTarget.current : rootTarget;
-    const entry: PageKeysEntry = { root, scope, usedAt: ++clock };
+    const entry: PageKeysEntry = { getRoot: resolveRoot, scope, usedAt: ++clock };
     entryRef.current = entry;
     viewers.add(entry);
-    const markUsed = () => {
-      entry.usedAt = ++clock;
-    };
-    root?.addEventListener('pointerdown', markUsed, true);
-    root?.addEventListener('focusin', markUsed, true);
     return () => {
-      root?.removeEventListener('pointerdown', markUsed, true);
-      root?.removeEventListener('focusin', markUsed, true);
       viewers.delete(entry);
       if (entryRef.current === entry) entryRef.current = null;
     };
-  }, [enabled, rootTarget, scope]);
+  }, [enabled, resolveRoot, scope]);
+
+  // Attach pointer/focus listeners after all ancestor refs (e.g. ScopedRoot)
+  // have committed.
+  useEffect(() => {
+    if (!enabled) return;
+    const root = resolveRoot();
+    if (!root) return;
+    const markUsed = () => {
+      const entry = entryRef.current;
+      if (entry) entry.usedAt = ++clock;
+    };
+    root.addEventListener('pointerdown', markUsed, true);
+    root.addEventListener('focusin', markUsed, true);
+    return () => {
+      root.removeEventListener('pointerdown', markUsed, true);
+      root.removeEventListener('focusin', markUsed, true);
+    };
+  }, [enabled, resolveRoot, scope]);
 
   return useCallback(() => {
     const entry = entryRef.current;
     if (!entry) return false;
+    const root = entry.getRoot();
     // Without a scoped root (the standalone app's shell) the page is the viewer.
-    if (!entry.root) return entry.scope !== 'viewer';
-    if (modalOpen(entry.root.ownerDocument)) return false;
+    if (!root) return entry.scope !== 'viewer';
+    if (modalOpen(root.ownerDocument)) return false;
     return ownsPageKeys(entry);
   }, []);
 }
