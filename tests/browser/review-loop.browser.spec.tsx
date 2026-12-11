@@ -394,6 +394,7 @@ describe('browser: the review loop (walk 2026-11-23)', () => {
     expect(rowText('b')).not.toContain('Suggested');
     // The details still say who made it.
     await press('j');
+    await expect.poll(() => inspector(host)).toContain('#1');
     await press('j');
     await expect.poll(() => inspector(host)).toContain('#2');
     expect(inspector(host)).toContain('Suggested · 25% confidence');
