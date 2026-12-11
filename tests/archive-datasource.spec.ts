@@ -52,7 +52,9 @@ describe('archive type detection and construction', () => {
     ['https://example.test/download?filename=data.tar.gz', 'targz'],
     ['https://example.test/download?filename=data.tgz', 'targz'],
     ['https://example.test/data.tar#fragment', 'tar'],
+    ['https://example.test/data.lerobot#fragment', 'tar'],
     ['https://example.test/download?filename=data.tar', 'tar'],
+    ['https://example.test/download?filename=data.lerobot', 'tar'],
     ['https://example.test/download?filename=data.zip', 'zip'],
     ['not a url/dataset.zip?token=1', 'zip'],
     ['https://example.test/no-extension', null],
@@ -63,6 +65,7 @@ describe('archive type detection and construction', () => {
   it('detects file names, response headers, and archive signatures', () => {
     expect(getArchiveKindFromFile(new File([], 'DATA.TGZ'))).toBe('targz');
     expect(getArchiveKindFromFile(new File([], 'data.tar'))).toBe('tar');
+    expect(getArchiveKindFromFile(new File([], 'DATA.LEROBOT'))).toBe('tar');
     expect(getArchiveKindFromFile(new File([], 'data.zip'))).toBe('zip');
     expect(getArchiveKindFromFile(new File([], 'data.bin'))).toBeNull();
 
@@ -74,6 +77,11 @@ describe('archive type detection and construction', () => {
     expect(
       getArchiveKindFromHeaders(
         new Headers({ 'content-disposition': 'attachment; filename="dataset.tar"' }),
+      ),
+    ).toBe('tar');
+    expect(
+      getArchiveKindFromHeaders(
+        new Headers({ 'content-disposition': 'attachment; filename="dataset.lerobot"' }),
       ),
     ).toBe('tar');
     expect(
@@ -112,6 +120,11 @@ describe('archive type detection and construction', () => {
     expect(createArchiveDataSourceFromFile(new File([], 'a.tar'))).toBeInstanceOf(
       TarDataSourceLocal,
     );
+    const localLeRobot = createArchiveDataSourceFromFile(
+      new File([makeTar('meta/info.json', '{}')], 'a.lerobot'),
+    );
+    expect(localLeRobot).toBeInstanceOf(TarDataSourceLocal);
+    await expect(localLeRobot.exists('meta/info.json')).resolves.toBe(true);
     const gzipBytes = gzipSync(makeTar('meta/info.json', '{}'));
     const zipBytes = await makeZip({ 'meta/info.json': '{}' });
     const tarBytes = makeTar('meta/info.json', '{}');
@@ -133,7 +146,7 @@ describe('archive type detection and construction', () => {
         if (url.includes('.tgz') || url.includes('.tar.gz')) {
           return new Response(gzipBytes, { status: 200 });
         }
-        if (url.includes('.tar')) {
+        if (url.includes('.tar') || url.includes('.lerobot')) {
           return new Response(tarBytes, { status: 200 });
         }
         return new Response('not found', { status: 404 });
@@ -146,6 +159,9 @@ describe('archive type detection and construction', () => {
     const remoteTar = createArchiveDataSourceFromUrl('https://example.test/a.tar');
     expect(remoteTar).toBeInstanceOf(TarDataSourceHttp);
     await expect(remoteTar.exists('meta/info.json')).resolves.toBe(true);
+    const remoteLeRobot = createArchiveDataSourceFromUrl('https://example.test/a.lerobot');
+    expect(remoteLeRobot).toBeInstanceOf(TarDataSourceHttp);
+    await expect(remoteLeRobot.exists('meta/info.json')).resolves.toBe(true);
     const remoteTarGz = createArchiveDataSourceFromUrl('https://example.test/a.tgz');
     expect(remoteTarGz).toBeInstanceOf(TarGzDataSourceHttp);
     await expect(remoteTarGz.exists('meta/info.json')).resolves.toBe(true);

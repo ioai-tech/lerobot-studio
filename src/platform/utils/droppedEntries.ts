@@ -115,6 +115,7 @@ function hasArchiveExtension(name: string): boolean {
   return (
     lowerName.endsWith('.zip') ||
     lowerName.endsWith('.tar') ||
+    lowerName.endsWith('.lerobot') ||
     lowerName.endsWith('.tar.gz') ||
     lowerName.endsWith('.tgz')
   );

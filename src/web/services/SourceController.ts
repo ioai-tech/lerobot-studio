@@ -282,7 +282,7 @@ export class SourceController {
               description: 'LeRobot Archive',
               accept: {
                 'application/zip': ['.zip'],
-                'application/x-tar': ['.tar'],
+                'application/x-tar': ['.tar', '.lerobot'],
                 'application/x-gzip': ['.tar.gz', '.tgz'],
               },
             },
@@ -296,7 +296,7 @@ export class SourceController {
         this.notifyInsecureOriginPickerFallback();
         const input = document.createElement('input');
         input.type = 'file';
-        input.accept = '.zip,.tar,.tar.gz,.tgz';
+        input.accept = '.zip,.tar,.lerobot,.tar.gz,.tgz';
         input.style.display = 'none';
 
         input.onchange = async (e) => {
@@ -431,7 +431,7 @@ export class SourceController {
         this.deps.showToast?.(friendly, 'error');
         return;
       }
-      const kind = getArchiveKindFromUrl(url) || pre.kind;
+      const kind = pre.kind || getArchiveKindFromUrl(url);
       if (!kind) {
         const msg = this.tDefault('validation.unsupportedFormat');
         this.deps.upsertTask({ id: taskId, title: url, phase: 'error', error: msg });
