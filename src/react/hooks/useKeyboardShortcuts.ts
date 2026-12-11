@@ -1,4 +1,4 @@
-import { useEffect, useCallback, useRef } from 'react';
+import { useCallback, useLayoutEffect, useRef } from 'react';
 import {
   useLeRobotData,
   useLeRobotPlayback,
@@ -72,65 +72,26 @@ export const useKeyboardShortcuts = (
   const subtaskDialogOpenRef = useRef(subtaskDialogOpen);
   const trimSuggestionRef = useRef(trimSuggestion);
 
-  useEffect(() => {
+  // Sync mirrored refs synchronously on commit so keyboard handlers never observe
+  // stale `isLoading` / `episodes` / `selectedEpisodeIndex` between DOM commit and
+  // React 19's asynchronous passive-effect flush.
+  useLayoutEffect(() => {
     enabledRef.current = enabled;
-  }, [enabled]);
-
-  useEffect(() => {
     episodesRef.current = episodes;
-  }, [episodes]);
-
-  useEffect(() => {
     selectedEpisodeIndexRef.current = selectedEpisodeIndex;
-  }, [selectedEpisodeIndex]);
-
-  useEffect(() => {
     currentFramesRef.current = currentFrames;
-  }, [currentFrames]);
-
-  useEffect(() => {
     isLoadingRef.current = isLoading;
-  }, [isLoading]);
-
-  useEffect(() => {
     canAnnotateRef.current = canAnnotate;
-  }, [canAnnotate]);
-
-  useEffect(() => {
     pauseToLabelRef.current = !segments.controlled && !trimSuggestion;
-  }, [segments.controlled, trimSuggestion]);
-
-  useEffect(() => {
     endAtPlayheadRef.current = endAtPlayhead;
-  }, [endAtPlayhead]);
-
-  useEffect(() => {
     pendingRangeRef.current = pendingRange;
-  }, [pendingRange]);
-
-  useEffect(() => {
     clearPendingAnnotationRef.current = clearPendingAnnotation;
-  }, [clearPendingAnnotation]);
-
-  useEffect(() => {
     setSubtaskDialogOpenRef.current = setSubtaskDialogOpen;
-  }, [setSubtaskDialogOpen]);
-
-  useEffect(() => {
     setPlayingRef.current = setPlaying;
-  }, [setPlaying]);
-
-  useEffect(() => {
     isPlayingRef.current = isPlaying;
-  }, [isPlaying]);
-
-  useEffect(() => {
     subtaskDialogOpenRef.current = subtaskDialogOpen;
-  }, [subtaskDialogOpen]);
-
-  useEffect(() => {
     trimSuggestionRef.current = trimSuggestion;
-  }, [trimSuggestion]);
+  });
 
   const runSegmentShortcut = useCallback(
     (id: SegmentShortcutId): boolean => {
@@ -442,7 +403,7 @@ export const useKeyboardShortcuts = (
     ],
   );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!enabled) return;
 
     window.addEventListener('keydown', handleKeyDown);
