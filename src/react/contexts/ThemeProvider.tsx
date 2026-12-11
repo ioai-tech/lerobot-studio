@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { resolvePortalContainer } from '@/ui';
 import { ThemeContext, type Theme, type ThemeProviderProps } from './ThemeContext';
 import { safeStorage } from '@/platform';
 
@@ -26,6 +27,8 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({
     }
     return effectiveTheme as 'light' | 'dark';
   });
+  const resolvedThemeRef = useRef(resolvedTheme);
+  resolvedThemeRef.current = resolvedTheme;
 
   useEffect(() => {
     const updateTheme = () => {
@@ -37,14 +40,18 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({
         actualTheme = effectiveTheme as 'light' | 'dark';
       }
 
-      setResolvedTheme(actualTheme);
+      if (resolvedThemeRef.current !== actualTheme) {
+        resolvedThemeRef.current = actualTheme;
+        setResolvedTheme(actualTheme);
+      }
 
-      if (rootElement) {
-        rootElement.classList.toggle('dark', actualTheme === 'dark');
+      const rootEl = resolvePortalContainer(rootElement ?? null);
+      if (rootEl) {
+        rootEl.classList.toggle('dark', actualTheme === 'dark');
       }
 
       // Update only this viewer's dockview instance.
-      const dockviewContainer = rootElement?.querySelector('.dockview-react');
+      const dockviewContainer = rootEl?.querySelector('.dockview-react');
       if (dockviewContainer) {
         dockviewContainer.classList.remove('dockview-theme-light', 'dockview-theme-dark');
         dockviewContainer.classList.add(

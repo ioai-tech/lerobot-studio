@@ -59,6 +59,8 @@ function useBarLayout(ref: React.RefObject<HTMLElement | null>, hasReviewCta: bo
     showConfirmAllInline: hasReviewCta,
     showNoticePill: true,
   });
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -82,13 +84,16 @@ function useBarLayout(ref: React.RefObject<HTMLElement | null>, hasReviewCta: bo
               : mediumMin
             : Number.POSITIVE_INFINITY;
       const showNoticePill = density !== 'compact' && w >= activeMin + 120;
-      setLayout((prev) =>
-        prev.density === density &&
-        prev.showConfirmAllInline === showConfirmAllInline &&
-        prev.showNoticePill === showNoticePill
-          ? prev
-          : { density, showConfirmAllInline, showNoticePill },
-      );
+      const prev = layoutRef.current;
+      if (
+        prev.density !== density ||
+        prev.showConfirmAllInline !== showConfirmAllInline ||
+        prev.showNoticePill !== showNoticePill
+      ) {
+        const next = { density, showConfirmAllInline, showNoticePill };
+        layoutRef.current = next;
+        setLayout(next);
+      }
     };
     update();
     if (typeof ResizeObserver === 'undefined') return;

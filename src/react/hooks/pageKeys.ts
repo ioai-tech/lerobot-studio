@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, type RefObject } from 'react';
 
 /**
  * Which keys a viewer takes besides the ones pressed while focus is inside it:
@@ -70,7 +70,7 @@ function modalOpen(doc: Document): boolean {
  * check: does this viewer take a key whose target is the page itself?
  */
 export function usePageKeys(
-  root: HTMLElement | null,
+  rootTarget: HTMLElement | RefObject<HTMLElement | null> | null,
   scope: LeRobotKeyboardScope,
   enabled: boolean,
 ): () => boolean {
@@ -78,6 +78,7 @@ export function usePageKeys(
 
   useEffect(() => {
     if (!enabled) return;
+    const root = rootTarget && 'current' in rootTarget ? rootTarget.current : rootTarget;
     const entry: PageKeysEntry = { root, scope, usedAt: ++clock };
     entryRef.current = entry;
     viewers.add(entry);
@@ -92,7 +93,7 @@ export function usePageKeys(
       viewers.delete(entry);
       if (entryRef.current === entry) entryRef.current = null;
     };
-  }, [enabled, root, scope]);
+  }, [enabled, rootTarget, scope]);
 
   return useCallback(() => {
     const entry = entryRef.current;

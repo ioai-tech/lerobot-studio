@@ -1,5 +1,11 @@
 export { cn } from './lib/utils';
-export { PortalContainerProvider, usePortalContainer } from './portal-container';
+export {
+  PortalContainerProvider,
+  resolvePortalContainer,
+  usePortalContainer,
+  usePortalContainerTarget,
+  type PortalContainerTarget,
+} from './portal-container';
 
 export * from './components/ui/aspect-ratio';
 export * from './components/ui/badge';

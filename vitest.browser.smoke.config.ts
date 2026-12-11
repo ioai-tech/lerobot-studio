@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { playwright } from '@vitest/browser-playwright';
 import { defineConfig } from 'vitest/config';
+import { radixReact19CompatPlugin } from './scripts/vite/radixReact19CompatPlugin.ts';
 
 const smokeTests = [
   'tests/browser/browser-compatibility.browser.spec.tsx',
@@ -27,12 +28,15 @@ const browserInstances = (
 ).map((browser) => ({ browser }));
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [radixReact19CompatPlugin(), react(), tailwindcss()],
   publicDir: false,
   // parquet-wasm is imported only by the worker modules, which the start-up
   // dependency scan does not reach. Without this, its first use re-optimizes
   // and reloads the dev server mid-session (a test file then fails to import).
-  optimizeDeps: { include: ['parquet-wasm'] },
+  optimizeDeps: {
+    include: ['parquet-wasm'],
+    rolldownOptions: { plugins: [radixReact19CompatPlugin()] },
+  },
   server: { fs: { allow: [path.resolve(import.meta.dirname)] } },
   resolve: {
     alias: {

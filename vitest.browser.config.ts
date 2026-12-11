@@ -6,14 +6,24 @@ import { playwright } from '@vitest/browser-playwright';
 import { localDatasetPlugin } from './scripts/vite/localDatasetPlugin.ts';
 import { logNetworkFailures } from './scripts/vite/browserNetworkLog.ts';
 import { wasmTestControlPlugin } from './scripts/vite/wasmTestControlPlugin.ts';
+import { radixReact19CompatPlugin } from './scripts/vite/radixReact19CompatPlugin.ts';
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), localDatasetPlugin(), wasmTestControlPlugin()],
+  plugins: [
+    radixReact19CompatPlugin(),
+    react(),
+    tailwindcss(),
+    localDatasetPlugin(),
+    wasmTestControlPlugin(),
+  ],
   publicDir: false,
   // parquet-wasm is imported only by the worker modules, which the start-up
   // dependency scan does not reach. Without this, its first use re-optimizes
   // and reloads the dev server mid-session (a test file then fails to import).
-  optimizeDeps: { include: ['parquet-wasm'] },
+  optimizeDeps: {
+    include: ['parquet-wasm'],
+    rolldownOptions: { plugins: [radixReact19CompatPlugin()] },
+  },
   server: { fs: { allow: [path.resolve(import.meta.dirname)] } },
   resolve: {
     alias: {

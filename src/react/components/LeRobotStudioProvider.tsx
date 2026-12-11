@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, type RefObject } from 'react';
 import { cn, PortalContainerProvider, TooltipProvider } from '@/ui';
 import { ThemeProvider } from '../contexts/ThemeProvider';
 import { LoadingProvider } from '../contexts/LoadingContext';
@@ -13,17 +13,19 @@ import { useThemeTokens } from '../contexts/themeTokens';
 import type { LeRobotThemeTokens } from '../contexts/hostTypes';
 import { useFocusRecovery } from '../hooks/useFocusRecovery';
 
-/** Applies host theme tokens for the resolved light / dark scheme. */
-function ThemeTokens({
+/** Applies host theme tokens for the resolved light / dark scheme on `root`. */
+function ThemeTokensShell({
   root,
   tokens,
+  children,
 }: {
-  root: HTMLElement | null;
+  root: HTMLElement | RefObject<HTMLElement | null> | null;
   tokens: LeRobotThemeTokens | undefined;
+  children: React.ReactNode;
 }) {
   const { resolvedTheme } = useTheme();
   useThemeTokens(root, tokens, resolvedTheme);
-  return null;
+  return <>{children}</>;
 }
 
 /**
@@ -67,34 +69,23 @@ export interface LeRobotStudioProviderProps {
 }
 
 function StudioTree({
-  theme,
-  themeTokens,
   children,
   showToaster,
-  portalContainer,
 }: {
-  theme?: 'light' | 'dark' | 'system';
-  themeTokens?: LeRobotThemeTokens;
   children: React.ReactNode;
   showToaster: boolean;
-  portalContainer: HTMLElement | null;
 }) {
   return (
-    <PortalContainerProvider container={portalContainer}>
-      <ThemeProvider controlledTheme={theme} rootElement={portalContainer}>
-        <ThemeTokens root={portalContainer} tokens={themeTokens} />
-        <LoadingProvider>
-          <LeRobotDataProvider>
-            <ToastProvider>
-              <TooltipProvider delay={200}>
-                {children}
-                {showToaster ? <Toaster /> : null}
-              </TooltipProvider>
-            </ToastProvider>
-          </LeRobotDataProvider>
-        </LoadingProvider>
-      </ThemeProvider>
-    </PortalContainerProvider>
+    <LoadingProvider>
+      <LeRobotDataProvider>
+        <ToastProvider>
+          <TooltipProvider delay={200}>
+            {children}
+            {showToaster ? <Toaster /> : null}
+          </TooltipProvider>
+        </ToastProvider>
+      </LeRobotDataProvider>
+    </LoadingProvider>
   );
 }
 
@@ -111,29 +102,28 @@ export const LeRobotStudioProvider: React.FC<LeRobotStudioProviderProps> = ({
   showToaster = true,
   wrapRoot = true,
 }) => {
-  const [rootEl, setRootEl] = useState<HTMLElement | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
   // Keys keep working after the focused control goes away (a delete, a merge, an undo).
-  useFocusRecovery(rootEl);
+  useFocusRecovery(rootRef);
 
   return (
     <I18nProvider forcedLanguage={language} messages={messages}>
-      <ScopedRoot
-        ref={setRootEl}
-        className={cn(
-          'lerobot-root h-full w-full bg-background text-foreground outline-none',
-          wrapRoot && 'relative',
-          className,
-        )}
-      >
-        <StudioTree
-          theme={theme}
-          themeTokens={themeTokens}
-          showToaster={showToaster}
-          portalContainer={rootEl}
-        >
-          {children}
-        </StudioTree>
-      </ScopedRoot>
+      <PortalContainerProvider container={rootRef}>
+        <ThemeProvider controlledTheme={theme} rootElement={rootRef}>
+          <ThemeTokensShell root={rootRef} tokens={themeTokens}>
+            <ScopedRoot
+              ref={rootRef}
+              className={cn(
+                'lerobot-root h-full w-full bg-background text-foreground outline-none',
+                wrapRoot && 'relative',
+                className,
+              )}
+            >
+              <StudioTree showToaster={showToaster}>{children}</StudioTree>
+            </ScopedRoot>
+          </ThemeTokensShell>
+        </ThemeProvider>
+      </PortalContainerProvider>
     </I18nProvider>
   );
 };
