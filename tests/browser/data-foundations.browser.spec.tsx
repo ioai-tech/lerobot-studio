@@ -129,9 +129,13 @@ describe('browser: data foundations', () => {
   it('draws every feature in one chart, with declared dimension names', async () => {
     await render(<LeRobotViewer dataSource={new SignedFixtureSource()} language="en" />);
     const chart = () => host.querySelector<HTMLElement>('[data-testid="feature-chart"]');
-    // Columns still loading join the chart when they arrive; wait until all are drawn.
+    // Columns still loading join the chart when they arrive; wait until all are drawn
+    // and Dockview has settled the chart panel height before hovering.
     await waitFor(
-      () => chart()?.getAttribute('aria-busy') === 'false' && !!chart()!.querySelector('canvas'),
+      () =>
+        chart()?.getAttribute('aria-busy') === 'false' &&
+        !!chart()!.querySelector('canvas') &&
+        (chart()!.querySelector<HTMLElement>('.u-over')?.getBoundingClientRect().height ?? 0) > 80,
     );
     const series = chart()!.dataset.series!.split(' ');
     expect(series).toEqual(expect.arrayContaining(['observation.state::0', 'action::0']));
@@ -140,14 +144,20 @@ describe('browser: data foundations', () => {
     expect(chart()!.querySelectorAll('button[aria-pressed], h3')).toHaveLength(0);
     expect(chart()!.querySelector('[data-chart-playhead]')).not.toBeNull();
     // The hover tooltip names the dimensions as declared.
-    const over = chart()!.querySelector<HTMLElement>('.u-over')!;
-    const box = over.getBoundingClientRect();
-    const at = { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 };
-    over.dispatchEvent(new MouseEvent('mouseenter', { ...at, bubbles: true }));
-    over.dispatchEvent(new MouseEvent('mousemove', { ...at, bubbles: true }));
-    const tip = chart()!.querySelector<HTMLElement>('[role="tooltip"]')!;
-    expect(tip.hidden).toBe(false);
-    expect(tip.querySelector('[data-series="action::0"]')!.textContent).toContain('joint1');
+    await expect
+      .poll(() => {
+        const over = chart()?.querySelector<HTMLElement>('.u-over');
+        if (!over) return '';
+        const box = over.getBoundingClientRect();
+        if (box.width <= 0 || box.height <= 0) return '';
+        const at = { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 };
+        over.dispatchEvent(new MouseEvent('mouseenter', { ...at, bubbles: true }));
+        over.dispatchEvent(new MouseEvent('mousemove', { ...at, bubbles: true }));
+        const tip = chart()?.querySelector<HTMLElement>('[role="tooltip"]');
+        if (!tip || tip.hidden) return '';
+        return tip.querySelector('[data-series="action::0"]')?.textContent ?? '';
+      })
+      .toContain('joint1');
   }, 60_000);
 
   it('retries a dead video URL once and keeps the frame across a URL refresh', async () => {
