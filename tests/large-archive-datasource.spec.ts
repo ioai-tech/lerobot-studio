@@ -213,6 +213,92 @@ describe('large archive visualization without full in-memory materialization', (
     await source.clear();
   });
 
+  it('indexes and reads a remote TAR/.lerobot via 206 Range even when CORS hides Content-Range', async () => {
+    const parquetBytes = new Uint8Array(120_000);
+    parquetBytes.set(new TextEncoder().encode('PAR1_HEAD'), 0);
+    parquetBytes.set(new TextEncoder().encode('PAR1_TAIL'), parquetBytes.length - 9);
+    const infoBytes = new TextEncoder().encode('{"codebase_version":"v3.0"}');
+    const tarBytes = makeTarEntries([
+      { path: 'data/chunk-000/file-000.parquet', data: parquetBytes },
+      { path: 'meta/info.json', data: infoBytes },
+    ]);
+    expect(tarBytes.byteLength).toBeGreaterThan(64 * 1024);
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+        const rangeHeader = new Headers(init?.headers).get('range') || '';
+        const match = /^bytes=(\d+)-(\d+)$/.exec(rangeHeader);
+        if (!match) {
+          throw new Error(`Expected Range header, got: ${rangeHeader}`);
+        }
+        const start = Number(match[1]);
+        if (start >= tarBytes.byteLength) {
+          return new Response('', { status: 416 });
+        }
+        const end = Math.min(tarBytes.byteLength - 1, Number(match[2]));
+        const slice = tarBytes.subarray(start, end + 1);
+        // Simulate S3/COS/OSS CORS where Content-Range is omitted from Access-Control-Expose-Headers.
+        return new Response(slice, {
+          status: 206,
+          headers: {
+            'accept-ranges': 'bytes',
+            'content-length': String(slice.byteLength),
+          },
+        });
+      }),
+    );
+
+    const source = new TarDataSourceHttp('https://example.test/dataset.lerobot');
+    await expect(source.exists('meta/info.json')).resolves.toBe(true);
+    await expect(source.readText('meta/info.json')).resolves.toBe('{"codebase_version":"v3.0"}');
+    await expect(source.listPaths()).resolves.toEqual([
+      'data/chunk-000/file-000.parquet',
+      'meta/info.json',
+    ]);
+
+    const tail = await source.readRange('data/chunk-000/file-000.parquet', -9);
+    expect(new TextDecoder().decode(tail.bytes)).toBe('PAR1_TAIL');
+    expect(tail.size).toBe(parquetBytes.length);
+
+    await source.clear();
+  });
+
+  it('detects a genuinely truncated remote TAR when CORS hides Content-Range', async () => {
+    const payload = new Uint8Array(120_000);
+    const fullTar = makeTarEntries([{ path: 'meta/info.json', data: payload }]);
+    // Truncate well before the declared 120 KB payload finishes (after 64 KiB initial window).
+    const truncated = fullTar.subarray(0, 80_000);
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+        const rangeHeader = new Headers(init?.headers).get('range') || '';
+        const match = /^bytes=(\d+)-(\d+)$/.exec(rangeHeader);
+        if (!match) throw new Error(`Expected Range header, got: ${rangeHeader}`);
+        const start = Number(match[1]);
+        if (start >= truncated.byteLength) {
+          return new Response('', { status: 416 });
+        }
+        const end = Math.min(truncated.byteLength - 1, Number(match[2]));
+        const slice = truncated.subarray(start, end + 1);
+        return new Response(slice, {
+          status: 206,
+          headers: {
+            'accept-ranges': 'bytes',
+            'content-length': String(slice.byteLength),
+          },
+        });
+      }),
+    );
+
+    const source = new TarDataSourceHttp('https://example.test/truncated.lerobot');
+    await expect(source.exists('meta/info.json')).rejects.toThrow(
+      /TAR entry exceeds archive bounds/,
+    );
+    await source.clear();
+  });
+
   it('supports PAX extended headers and GNU LongName in TAR archives', async () => {
     const longPath =
       'dataset/' + 'nested_directory_segment/'.repeat(5) + 'observation.images.cam_high.parquet';

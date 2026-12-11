@@ -30,7 +30,7 @@
     "back": "Back",
     "error": "Error Occurred",
     "hint": "Hint",
-    "hintArchiveUrl": "Please provide a URL to a direct .zip/.tar/.tar.gz/.tgz file (or have the server expose the filename via Content-Disposition)",
+    "hintArchiveUrl": "Please provide a URL to a direct .zip/.tar/.lerobot/.tar.gz/.tgz file (or have the server expose the filename via Content-Disposition)",
     "initializing": "Initializing...",
     "loadingLayout": "Loading layout components...",
     "firstLoadNote": "This may take a few seconds on first load.",
@@ -653,8 +653,8 @@
       "restoreButton": "Re-authorize and open",
       "sources": {
         "dir": "Open local directory (meta/data/videos)",
-        "localArchive": "Open local archive (.zip/.tar/.tar.gz/.tgz)",
-        "remoteArchive": "Remote archive URL (.zip/.tar/.tar.gz/.tgz)",
+        "localArchive": "Open local archive (.zip/.tar/.lerobot/.tar.gz/.tgz)",
+        "remoteArchive": "Remote archive URL (.zip/.tar/.lerobot/.tar.gz/.tgz)",
         "browseSamples": "Browse samples"
       },
       "samples": {
@@ -697,7 +697,7 @@
         "description": "Local dir, archive, remote URL, sample — open with one click."
       },
       "dropToOpen": "Drop to open LeRobot dataset",
-      "dropHint": "Supports local folders or archives (.zip, .tar, .tar.gz)",
+      "dropHint": "Supports local folders or archives (.zip, .tar, .lerobot, .tar.gz)",
       "dropDirectoryUnsupported": "This browser could not read \"{{name}}\" as a folder. Use Open local directory or drop a .zip/.tar archive instead.",
       "attribution": "Built and open-sourced by {{company}}"
     }
@@ -790,7 +790,7 @@
   "validation": {
     "urlRequired": "URL is required",
     "invalidUrl": "Please enter a valid HTTP/HTTPS URL",
-    "unsupportedFormat": "Unsupported format (needs .zip/.tar/.tar.gz/.tgz)",
+    "unsupportedFormat": "Unsupported format (needs .zip/.tar/.lerobot/.tar.gz/.tgz)",
     "browserNotSupported": "Your browser does not support direct access to local directories. Please use Chrome/Edge or upload an archive."
   },
   "source": {

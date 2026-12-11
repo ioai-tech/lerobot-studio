@@ -949,20 +949,50 @@ function toSafeBuffer(bytes: Uint8Array): ArrayBuffer {
 }
 
 async function indexTarFromReader(
-  total: number,
+  total: number | null,
   readSlice: (start: number, length: number) => Promise<Uint8Array>,
   limits: Readonly<DataSourceSafetyLimits>,
   addEntry: (entry: TarEntryMeta) => void,
   onProgress?: ProgressHandler,
+  bounds?: {
+    getKnownTotal?: () => number | null;
+    getMaxObservedEnd?: () => number;
+  },
 ): Promise<void> {
   let pos = 0;
   let globalPax: { path?: string; size?: number } = {};
   let nextPax: { path?: string; size?: number } | null = null;
   let nextGnuLongName: string | null = null;
+  let lastNonEmptyEntry: TarEntryMeta | null = null;
 
-  while (pos + 512 <= total) {
+  const resolveTotal = (): number | null => bounds?.getKnownTotal?.() ?? total;
+  const maxAllowedEnd = (): number => resolveTotal() ?? limits.maxArchiveTotalBytes;
+
+  while (true) {
+    const knownTotal = resolveTotal();
+    if (knownTotal !== null && pos + 512 > knownTotal) break;
+
     const block = await readSlice(pos, 512);
-    if (block.length < 512 || block.every((b) => b === 0)) break;
+    if (block.length < 512) {
+      if (
+        block.length === 0 &&
+        lastNonEmptyEntry !== null &&
+        lastNonEmptyEntry.offset + lastNonEmptyEntry.size > (bounds?.getMaxObservedEnd?.() ?? 0)
+      ) {
+        const lastByteOffset = lastNonEmptyEntry.offset + lastNonEmptyEntry.size - 1;
+        const tail = await readSlice(lastByteOffset, 1);
+        if (tail.length === 0) {
+          throw new DataSourceSafetyError('ARCHIVE_TRUNCATED', 'TAR entry exceeds archive bounds', {
+            path: lastNonEmptyEntry.path,
+            offset: lastNonEmptyEntry.offset,
+            size: lastNonEmptyEntry.size,
+            archiveSize: resolveTotal(),
+          });
+        }
+      }
+      break;
+    }
+    if (block.every((b) => b === 0)) break;
     const raw = parseRawTarHeader(block, pos);
     if (!raw) break;
 
@@ -982,16 +1012,24 @@ async function indexTarFromReader(
 
     if (isPaxNext || isPaxGlobal || isGnuLongName || isGnuLongLink) {
       const next = pos + 512 + pad512(rawSize);
-      if (!Number.isSafeInteger(next) || next > total) {
+      if (!Number.isSafeInteger(next) || next > maxAllowedEnd()) {
         throw new DataSourceSafetyError('ARCHIVE_TRUNCATED', 'TAR entry exceeds archive bounds', {
           path: raw.name,
           offset: raw.offset,
           size: rawSize,
-          archiveSize: total,
+          archiveSize: resolveTotal(),
         });
       }
       if (rawSize > 0 && rawSize <= MAX_TAR_META_PAYLOAD_BYTES) {
         const metaBytes = await readSlice(raw.offset, rawSize);
+        if (metaBytes.length < rawSize) {
+          throw new DataSourceSafetyError('ARCHIVE_TRUNCATED', 'TAR entry exceeds archive bounds', {
+            path: raw.name,
+            offset: raw.offset,
+            size: rawSize,
+            archiveSize: resolveTotal(),
+          });
+        }
         if (isPaxNext) {
           nextPax = parsePaxRecords(metaBytes);
         } else if (isPaxGlobal) {
@@ -1019,16 +1057,38 @@ async function indexTarFromReader(
     addEntry(entry);
 
     const next = pos + 512 + pad512(entry.size);
-    if (!Number.isSafeInteger(next) || next > total) {
+    if (!Number.isSafeInteger(next) || next > maxAllowedEnd()) {
       throw new DataSourceSafetyError('ARCHIVE_TRUNCATED', 'TAR entry exceeds archive bounds', {
         path: entry.path,
         offset: entry.offset,
         size: entry.size,
-        archiveSize: total,
+        archiveSize: resolveTotal(),
       });
     }
+    if (entry.size > 0) {
+      lastNonEmptyEntry = entry;
+    }
     pos = next;
-    onProgress?.({ phase: 'index', loaded: pos, total, message: 'Indexing tar' });
+    onProgress?.({
+      phase: 'index',
+      loaded: pos,
+      total: resolveTotal() ?? 0,
+      message: 'Indexing tar',
+    });
+  }
+
+  const finalTotal = resolveTotal();
+  if (
+    lastNonEmptyEntry !== null &&
+    finalTotal !== null &&
+    lastNonEmptyEntry.offset + lastNonEmptyEntry.size > finalTotal
+  ) {
+    throw new DataSourceSafetyError('ARCHIVE_TRUNCATED', 'TAR entry exceeds archive bounds', {
+      path: lastNonEmptyEntry.path,
+      offset: lastNonEmptyEntry.offset,
+      size: lastNonEmptyEntry.size,
+      archiveSize: finalTotal,
+    });
   }
 }
 
@@ -1651,7 +1711,8 @@ export class TarGzDataSourceHttp extends BaseTarGzDataSource {
  */
 class TarRangeHttpDataSource extends BaseTarDataSource {
   private readonly url: string;
-  private readonly totalSize: number;
+  private totalSize: number | null;
+  private maxObservedEnd: number;
   private initialWindow: Uint8Array | null;
   private indexPromise: Promise<void> | null = null;
   private readonly opfsFiles = new Map<string, OpfsTempFile>();
@@ -1659,25 +1720,45 @@ class TarRangeHttpDataSource extends BaseTarDataSource {
 
   constructor(
     url: string,
-    totalSize: number,
+    totalSize: number | null,
     initialWindow: Uint8Array,
     limitOverrides?: Partial<DataSourceSafetyLimits>,
   ) {
     super(limitOverrides);
     this.url = url;
     this.totalSize = totalSize;
+    this.maxObservedEnd = initialWindow.length;
     this.initialWindow = initialWindow;
   }
 
   private async fetchRangeExact(start: number, endExclusive: number): Promise<Uint8Array> {
     if (endExclusive <= start) return new Uint8Array(0);
+    const expectedLength = endExclusive - start;
     const res = await fetch(this.url, {
       headers: { Range: `bytes=${start}-${endExclusive - 1}` },
     });
+    if (res.status === 416) {
+      // Requested start is at or past EOF.
+      return new Uint8Array(0);
+    }
     if (!res.ok) throw new Error(`Failed to fetch ${this.url}: ${res.status}`);
     const bytes = new Uint8Array(await res.arrayBuffer());
     if (res.status !== 206) {
-      return bytes.subarray(start, endExclusive);
+      this.totalSize = bytes.length;
+      this.maxObservedEnd = Math.max(this.maxObservedEnd, bytes.length);
+      return bytes.subarray(start, Math.min(endExclusive, bytes.length));
+    }
+    const match = CONTENT_RANGE_TOTAL_RE.exec((res.headers.get('content-range') || '').trim());
+    if (match) {
+      const declaredTotal = Number(match[3]);
+      if (Number.isSafeInteger(declaredTotal) && declaredTotal >= 0) {
+        this.totalSize = declaredTotal;
+      }
+    }
+    this.maxObservedEnd = Math.max(this.maxObservedEnd, start + bytes.length);
+    if (bytes.length < expectedLength) {
+      // Server clamped the 206 range at EOF.
+      this.totalSize = start + bytes.length;
     }
     return bytes;
   }
@@ -1697,17 +1778,21 @@ class TarRangeHttpDataSource extends BaseTarDataSource {
       this.initialWindow = null;
 
       const readSlice = async (start: number, length: number): Promise<Uint8Array> => {
-        const end = Math.min(this.totalSize, start + length);
-        if (start >= windowStart && end <= windowStart + windowBytes.length) {
+        const boundedEnd =
+          this.totalSize !== null ? Math.min(this.totalSize, start + length) : start + length;
+        if (boundedEnd <= start) return new Uint8Array(0);
+        if (start >= windowStart && boundedEnd <= windowStart + windowBytes.length) {
           hitsInWindow += 1;
-          return windowBytes.subarray(start - windowStart, end - windowStart);
+          return windowBytes.subarray(start - windowStart, boundedEnd - windowStart);
         }
         windowSize =
           hitsInWindow >= 2
             ? Math.min(TAR_RANGE_WINDOW_BYTES, windowSize * 2)
             : TAR_RANGE_MIN_WINDOW_BYTES;
         hitsInWindow = 0;
-        const fetchEnd = Math.min(this.totalSize, Math.max(end, start + windowSize));
+        const desiredEnd = Math.max(boundedEnd, start + windowSize);
+        const fetchEnd =
+          this.totalSize !== null ? Math.min(this.totalSize, desiredEnd) : desiredEnd;
         windowBytes = await this.fetchRangeExact(start, fetchEnd);
         windowStart = start;
         return windowBytes.subarray(0, Math.min(length, windowBytes.length));
@@ -1719,6 +1804,10 @@ class TarRangeHttpDataSource extends BaseTarDataSource {
         this.limits,
         (entry) => this.addEntry(entry),
         onProgress,
+        {
+          getKnownTotal: () => this.totalSize,
+          getMaxObservedEnd: () => this.maxObservedEnd,
+        },
       );
       this.finalizeDatasetRootPrefix();
       this.indexed = true;
@@ -1739,6 +1828,14 @@ class TarRangeHttpDataSource extends BaseTarDataSource {
     if (entry.size === 0) return new Uint8Array(0);
     onProgress?.({ phase: 'read', loaded: 0, total: entry.size, message: path });
     const bytes = await this.fetchRangeExact(entry.offset, entry.offset + entry.size);
+    if (bytes.byteLength < entry.size) {
+      throw new DataSourceSafetyError('ARCHIVE_TRUNCATED', 'TAR entry exceeds archive bounds', {
+        path: entry.path,
+        offset: entry.offset,
+        size: entry.size,
+        archiveSize: entry.offset + bytes.byteLength,
+      });
+    }
     onProgress?.({ phase: 'read', loaded: bytes.byteLength, total: entry.size, message: path });
     return bytes;
   }
@@ -1900,22 +1997,48 @@ export class TarDataSourceHttp implements DataSource {
   }
 
   private async openSource(): Promise<DataSource> {
-    const res = await fetch(this.url, {
+    let res = await fetch(this.url, {
       headers: { Range: `bytes=0-${TAR_RANGE_WINDOW_BYTES - 1}` },
     });
     if (!res.ok) throw new Error(`Failed to fetch ${this.url}: ${res.status}`);
 
     if (res.status === 206) {
       const match = CONTENT_RANGE_TOTAL_RE.exec((res.headers.get('content-range') || '').trim());
-      const rangeStart = match ? Number(match[1]) : Number.NaN;
-      const totalSize = match ? Number(match[3]) : Number.NaN;
-      if (rangeStart === 0 && Number.isSafeInteger(totalSize) && totalSize >= 0) {
+      if (match) {
+        const rangeStart = Number(match[1]);
+        const totalSize = Number(match[3]);
+        if (rangeStart === 0 && Number.isSafeInteger(totalSize) && totalSize >= 0) {
+          const initialWindow = new Uint8Array(await res.arrayBuffer());
+          return new TarRangeHttpDataSource(
+            this.url,
+            totalSize,
+            initialWindow,
+            this.limitOverrides,
+          );
+        }
+        // Unexpected non-zero range start: never treat a 206 body as a complete 200 archive.
+        await res.body?.cancel().catch(() => undefined);
+        res = await fetch(this.url);
+        if (!res.ok) throw new Error(`Failed to fetch ${this.url}: ${res.status}`);
+      } else {
+        // Server returned 206 Partial Content without a readable `Content-Range`
+        // (common on S3/COS/OSS buckets where CORS omits `Content-Range` from
+        // `Access-Control-Expose-Headers`). Keep using HTTP Range indexing with
+        // unknown total size until EOF rather than mistaking the 64 KiB slice
+        // for the whole archive.
         const initialWindow = new Uint8Array(await res.arrayBuffer());
-        return new TarRangeHttpDataSource(this.url, totalSize, initialWindow, this.limitOverrides);
+        const inferredTotal =
+          initialWindow.length < TAR_RANGE_WINDOW_BYTES ? initialWindow.length : null;
+        return new TarRangeHttpDataSource(
+          this.url,
+          inferredTotal,
+          initialWindow,
+          this.limitOverrides,
+        );
       }
     }
 
-    // Fallback when the server ignored Range and returned 200 OK (or lacked Content-Range).
+    // Fallback when the server ignored Range and returned 200 OK.
     const total = Number(res.headers.get('content-length') || 0);
     if (!res.body) throw new Error(`Failed to fetch ${this.url}: response body is not readable`);
 
