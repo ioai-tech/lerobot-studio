@@ -1,8 +1,24 @@
 import React from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import type { LeRobotSelection } from '@/contexts/hostTypes';
+import {
+  LeRobotDataContext,
+  LeRobotPlaybackContext,
+  LeRobotSegmentContext,
+  LeRobotSelectionContext,
+  LeRobotSubtaskContext,
+  LeRobotUiContext,
+  type LeRobotDataContextType,
+  type LeRobotPlaybackContextType,
+  type LeRobotSegmentContextType,
+  type LeRobotSelectionContextType,
+  type LeRobotSubtaskContextType,
+  type LeRobotUiContextType,
+} from '@/contexts/LeRobotContext';
+import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
+import { PortalContainerProvider } from '@/ui';
 import { type HostLog, press, seg, status } from './segmentHarness';
 import { Host } from './SegmentHost';
 import '../../src/react/index.css';
@@ -62,6 +78,11 @@ describe('browser: the review loop (walk 2026-11-23)', () => {
       />,
     );
     await waitUntouched(host);
+    // Primary play/pause button uses a generous 40×40 target with aria-pressed state.
+    const playRect = playButton(host)!.getBoundingClientRect();
+    expect(playRect.width).toBeGreaterThanOrEqual(40);
+    expect(playRect.height).toBeGreaterThanOrEqual(40);
+    expect(playButton(host)?.getAttribute('aria-pressed')).toBe('false');
     // The hint the viewer shows names these keys.
     await expect
       .poll(() => inspector(host))
@@ -398,5 +419,97 @@ describe('browser: the review loop (walk 2026-11-23)', () => {
     await press('j');
     await expect.poll(() => inspector(host)).toContain('#2');
     expect(inspector(host)).toContain('Suggested · 25% confidence');
+  });
+
+  it('handles page keyboard shortcuts as soon as frames hydrate, even while background progressive loading keeps isLoading=true', async () => {
+    const selectRelative = vi.fn();
+    const setPlaying = vi.fn();
+
+    function ShortcutProbeInner({ frameCount }: { frameCount: number }) {
+      useKeyboardShortcuts(true, 'auto');
+      return <div data-testid="shortcut-probe" data-frames={frameCount} />;
+    }
+
+    function ShortcutProbe({ frameCount, isLoading }: { frameCount: number; isLoading: boolean }) {
+      const rootRef = React.useRef<HTMLDivElement>(null);
+      const dataValue = {
+        episodes: [{ episode_index: 0, length: 3, tasks: [] }],
+        getFrameIndex: () => 0,
+        isLoading,
+        info: { fps: 10 },
+      } as unknown as LeRobotDataContextType;
+      const selectionValue = {
+        selectedEpisodeIndex: 0,
+        selectEpisode: vi.fn(),
+      } as unknown as LeRobotSelectionContextType;
+      const playbackValue = {
+        setFrameIndex: vi.fn(),
+        setPlaying,
+        currentFrames: Array.from({ length: frameCount }, (_, i) => ({
+          frame_index: i,
+          timestamp: i / 10,
+        })),
+        isPlaying: false,
+      } as unknown as LeRobotPlaybackContextType;
+      const subtaskValue = {
+        canAnnotate: false,
+        endAtPlayhead: () => false,
+        pendingRange: null,
+        clearPendingAnnotation: vi.fn(),
+        beginPendingRange: () => false,
+      } as unknown as LeRobotSubtaskContextType;
+      const uiValue = {
+        setSubtaskDialogOpen: vi.fn(),
+        subtaskDialogOpen: false,
+        trimSuggestion: null,
+      } as unknown as LeRobotUiContextType;
+      const segmentValue = {
+        active: true,
+        controlled: true,
+        canEdit: true,
+        segmentReview: true,
+        selectRelative,
+        stepMarker: () => false,
+      } as unknown as LeRobotSegmentContextType;
+
+      return (
+        <div ref={rootRef} className="h-10 w-10">
+          <PortalContainerProvider container={rootRef}>
+            <LeRobotDataContext.Provider value={dataValue}>
+              <LeRobotSelectionContext.Provider value={selectionValue}>
+                <LeRobotPlaybackContext.Provider value={playbackValue}>
+                  <LeRobotSubtaskContext.Provider value={subtaskValue}>
+                    <LeRobotUiContext.Provider value={uiValue}>
+                      <LeRobotSegmentContext.Provider value={segmentValue}>
+                        <ShortcutProbeInner frameCount={frameCount} />
+                      </LeRobotSegmentContext.Provider>
+                    </LeRobotUiContext.Provider>
+                  </LeRobotSubtaskContext.Provider>
+                </LeRobotPlaybackContext.Provider>
+              </LeRobotSelectionContext.Provider>
+            </LeRobotDataContext.Provider>
+          </PortalContainerProvider>
+        </div>
+      );
+    }
+
+    // While loading before frames hydrate (`frameCount === 0`), shortcuts stay blocked.
+    root.render(<ShortcutProbe frameCount={0} isLoading />);
+    await expect
+      .poll(() => host.querySelector('[data-testid="shortcut-probe"]')?.getAttribute('data-frames'))
+      .toBe('0');
+    await press('j');
+    expect(selectRelative).not.toHaveBeenCalled();
+
+    // Once frames hydrate (`frameCount > 0`), shortcuts work immediately even though
+    // `isLoading` is still true (secondary column batches / subtasks still in flight).
+    root.render(<ShortcutProbe frameCount={3} isLoading />);
+    await expect
+      .poll(() => host.querySelector('[data-testid="shortcut-probe"]')?.getAttribute('data-frames'))
+      .toBe('3');
+    await press('j');
+    await expect.poll(() => selectRelative.mock.calls).toEqual([[1]]);
+    await press(' ');
+    await expect.poll(() => setPlaying.mock.calls).toEqual([[true]]);
   });
 });

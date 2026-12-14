@@ -23,3 +23,16 @@ export function isPlaybackTransportDisabled(state: {
 }): boolean {
   return state.totalFrames === 0 || Boolean(state.subtaskDialogOpen);
 }
+
+/**
+ * Block keyboard shortcuts only while loading has not yet hydrated frames
+ * (`totalFrames === 0`). Once frames arrive, shortcuts must match the
+ * interactive transport bar and segment UI rather than silently dropping keys
+ * while background column batches or subtasks finish loading.
+ */
+export function isKeyboardShortcutsBlockedByLoading(state: {
+  totalFrames: number;
+  isLoading: boolean;
+}): boolean {
+  return state.isLoading && state.totalFrames === 0;
+}

@@ -9,6 +9,7 @@ import {
 } from '../contexts/LeRobotContext';
 import { resolvePortalContainer, usePortalContainerTarget } from '@/ui';
 import { fieldOptionForKey } from '@/core';
+import { isKeyboardShortcutsBlockedByLoading } from '../components/Playback/playbackReadiness';
 import { isPageKeyTarget, isPlaybackShortcutBlocked } from './shortcutTarget';
 import { usePageKeys, type LeRobotKeyboardScope } from './pageKeys';
 import {
@@ -191,7 +192,15 @@ export const useKeyboardShortcuts = (
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
-      if (!enabledRef.current || isLoadingRef.current) return;
+      if (
+        !enabledRef.current ||
+        isKeyboardShortcutsBlockedByLoading({
+          totalFrames: currentFramesRef.current.length,
+          isLoading: isLoadingRef.current,
+        })
+      ) {
+        return;
+      }
       if (e.defaultPrevented) return;
       // A key that composes text (IME) belongs to the composition.
       if (e.isComposing || e.keyCode === 229) return;

@@ -65,9 +65,9 @@ function useBarLayout(ref: React.RefObject<HTMLElement | null>, hasReviewCta: bo
     const el = ref.current;
     if (!el) return;
     // Exact button + divider + Saved badge widths so nothing ever overflows or crushes.
-    // full buttons: 440px (+183px with Confirm all & Confirm = 623px) + 66px Saved -> 520 / 700.
+    // full buttons: 440px (+183px with Confirm all & Confirm = 623px) + 66px Saved -> 520 / 690.
     // medium buttons: 350px (+95px with Confirm = 445px; +183px with both = 533px) + 66px Saved -> 420 / 520 (605 for both).
-    const fullMin = hasReviewCta ? 700 : 520;
+    const fullMin = hasReviewCta ? 690 : 520;
     const mediumMin = hasReviewCta ? 520 : 420;
     const confirmAllMin = 605;
     const update = () => {
