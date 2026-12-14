@@ -155,7 +155,10 @@ export class CameraFollower {
 
     this.lastPausedTarget = null;
     const target = this.clampTime(range.start + this.clock.now(), range, fps);
-    if (seekRequested || Math.abs(video.currentTime - target) > HARD_SEEK_DRIFT_S) {
+    if (
+      seekRequested ||
+      (!this.seeking && Math.abs(video.currentTime - target) > HARD_SEEK_DRIFT_S)
+    ) {
       this.seekTo(target);
     }
     if (this.seeking) {
@@ -240,13 +243,15 @@ export class CameraFollower {
       return;
     }
     this.seeking = true;
-    this.holdIfPlaying();
     this.video.currentTime = time;
     if (!this.video.seeking && Math.abs(this.video.currentTime - before) < 1e-6) {
       // Clamped/no-op seek (e.g. already at media end): browser will not fire `seeked`.
       this.seeking = false;
+      this.seekPending = false;
       this.releaseIfReady();
+      return;
     }
+    this.holdIfPlaying();
   }
 
   private onSeeked(): void {

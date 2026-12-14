@@ -537,4 +537,81 @@ describe('CameraFollower buffering and seek deadlock prevention', () => {
 
     follower.dispose();
   });
+
+  it('does not trigger a spurious second seek when a playing hard seek lands slightly off target', () => {
+    const clock = new PlaybackClock(() => 0);
+    const seeks: number[] = [];
+    const cam = createMockVideo({ currentTime: 0, duration: 60, readyState: 4, paused: false });
+    const desc = Object.getOwnPropertyDescriptor(cam, 'currentTime')!;
+    Object.defineProperty(cam, 'currentTime', {
+      get: desc.get,
+      set(val: number) {
+        seeks.push(val);
+        // Simulate a 30fps decoder landing 2 ms off the requested float timestamp.
+        desc.set!.call(this, val + 0.002);
+      },
+    });
+    const follower = new CameraFollower(cam as unknown as HTMLVideoElement, clock, {
+      id: 'cam',
+      fps: () => 30,
+      range: () => ({ start: 0, end: 60 }),
+    });
+
+    clock.play();
+    expect(clock.isRunning).toBe(true);
+    seeks.length = 0;
+
+    clock.seek(10);
+    expect(seeks).toEqual([10]);
+    expect(clock.holders).toEqual(['cam']);
+
+    cam.emit('seeked');
+    expect(seeks).toEqual([10]);
+    expect(clock.isRunning).toBe(true);
+    expect(clock.holders).toEqual([]);
+
+    follower.dispose();
+  });
+
+  it('does not hold/pause sibling cameras on a clamped media-end no-op seek while playing', () => {
+    const clock = new PlaybackClock(() => 0);
+    const camShort = createMockVideo({
+      currentTime: 19.95,
+      duration: 20,
+      readyState: 4,
+      paused: false,
+      clampAt: 19.95,
+    });
+    const camLong = createMockVideo({
+      currentTime: 19.99,
+      duration: 30,
+      readyState: 4,
+      paused: false,
+    });
+    const fShort = new CameraFollower(camShort as unknown as HTMLVideoElement, clock, {
+      id: 'short',
+      fps: () => 30,
+      range: () => ({ start: 0, end: 30 }),
+    });
+    const fLong = new CameraFollower(camLong as unknown as HTMLVideoElement, clock, {
+      id: 'long',
+      fps: () => 30,
+      range: () => ({ start: 0, end: 30 }),
+    });
+
+    clock.seek(19.99);
+    camLong.emit('seeked');
+    clock.play();
+    camLong.pause.mockClear();
+
+    // Re-syncing short camera whose clamped target (19.9916 -> 19.95) is a no-op must not pause camLong.
+    fShort.sync();
+    expect(camLong.pause).not.toHaveBeenCalled();
+    expect(clock.isRunning).toBe(true);
+    expect(clock.holders).toEqual([]);
+    expect(camLong.paused).toBe(false);
+
+    fShort.dispose();
+    fLong.dispose();
+  });
 });
