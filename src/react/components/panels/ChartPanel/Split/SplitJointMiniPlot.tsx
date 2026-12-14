@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import uPlot from 'uplot';
 import 'uplot/dist/uPlot.min.css';
@@ -9,6 +9,7 @@ import { useTheme } from '../../../../contexts/ThemeContext';
 import { getAxisColors, getCssVarHsl, getLerobotRoot } from '../../../../lib/chartTheme';
 import { computeTooltipPlacement, type TooltipPlacementState } from '@/core';
 import { ACTION_DASH, findClosestIndexInSortedArray, type ChartDataCore } from '../chartPanelModel';
+import { formatAxisTimeTick } from '../chartZoomModel';
 import { SPLIT_CHART_SYNC_KEY } from '@/core';
 
 /** 与 ChartPanel 一致：双击时把 Y 轴恢复为自动范围；X 由 uPlot 内置 dblclick 恢复 */
@@ -52,6 +53,8 @@ export const SplitJointMiniPlot = React.memo(function SplitJointMiniPlot({
   const chartRef = useRef<HTMLDivElement>(null);
   const hoverTooltipRef = useRef<HTMLDivElement>(null);
   const plotRef = useRef<uPlot | null>(null);
+  const setFrameIndexRef = useRef(setFrameIndex);
+  setFrameIndexRef.current = setFrameIndex;
   const currentFrameIndexRef = useRef(0);
   const originalTsRef = useRef<number[]>([]);
   const destructiveStrokeRef = useRef('#ef4444');
@@ -60,11 +63,15 @@ export const SplitJointMiniPlot = React.memo(function SplitJointMiniPlot({
   const splitTooltipRafRef = useRef<number | null>(null);
   const pointerOverThisPlotRef = useRef(false);
 
-  const visibleSeriesForJoint = core.dimensions.filter(
-    (dim) =>
-      dim.jointName === jointName &&
-      selectedSeriesIds.has(dim.id) &&
-      core.seriesData[dim.id] != null,
+  const visibleSeriesForJoint = useMemo(
+    () =>
+      core.dimensions.filter(
+        (dim) =>
+          dim.jointName === jointName &&
+          selectedSeriesIds.has(dim.id) &&
+          core.seriesData[dim.id] != null,
+      ),
+    [core.dimensions, core.seriesData, jointName, selectedSeriesIds],
   );
 
   const hasAnySeries = visibleSeriesForJoint.some(
@@ -215,7 +222,7 @@ export const SplitJointMiniPlot = React.memo(function SplitJointMiniPlot({
       height: chartHeight,
       cursor: {
         sync: { key: SPLIT_CHART_SYNC_KEY },
-        drag: { setScale: true },
+        drag: { setScale: true, dist: 6, click: () => {} },
         points: { show: false },
       },
       series,
@@ -229,7 +236,7 @@ export const SplitJointMiniPlot = React.memo(function SplitJointMiniPlot({
           grid: { stroke: gridStroke, width: 1 },
           ticks: { stroke: tickStroke, width: 1 },
           font: '10px ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Inter, Arial, sans-serif',
-          values: (_u, vals) => vals.map((v) => `${v.toFixed(1)}${t('units.second.short')}`),
+          values: (_u, vals) => vals.map((v) => formatAxisTimeTick(v, t('units.second.short'))),
         },
         {
           stroke: axisStroke,
@@ -301,6 +308,28 @@ export const SplitJointMiniPlot = React.memo(function SplitJointMiniPlot({
           let onDblClick: (() => void) | undefined;
           let onPointerEnter: (() => void) | undefined;
           let onPointerLeave: (() => void) | undefined;
+          let onMouseDown: ((e: MouseEvent) => void) | undefined;
+          let onWindowMouseMove: ((e: MouseEvent) => void) | undefined;
+          let onWindowMouseUp: ((e: MouseEvent) => void) | undefined;
+          let onWindowBlur: (() => void) | undefined;
+          let onClick: ((e: MouseEvent) => void) | undefined;
+          let downClientX: number | null = null;
+          let dragExceeded = false;
+          let suppressClick = false;
+          let suppressClickTimer: number | null = null;
+          const clearWindowDragListeners = () => {
+            if (onWindowMouseMove) window.removeEventListener('mousemove', onWindowMouseMove);
+            if (onWindowMouseUp) window.removeEventListener('mouseup', onWindowMouseUp);
+            if (onWindowBlur) window.removeEventListener('blur', onWindowBlur);
+          };
+          const armSuppressClick = () => {
+            suppressClick = true;
+            if (suppressClickTimer !== null) window.clearTimeout(suppressClickTimer);
+            suppressClickTimer = window.setTimeout(() => {
+              suppressClick = false;
+              suppressClickTimer = null;
+            }, 0);
+          };
           return {
             hooks: {
               init: (u) => {
@@ -322,24 +351,70 @@ export const SplitJointMiniPlot = React.memo(function SplitJointMiniPlot({
                   splitTooltipCursorTraceRef.current = null;
                   hoverTooltipRef.current?.classList.add('opacity-0');
                 };
-                u.over.addEventListener('dblclick', onDblClick);
-                u.over.addEventListener('mouseenter', onPointerEnter);
-                u.over.addEventListener('mouseleave', onPointerLeave);
-                u.over.addEventListener('mousedown', (e) => {
+                onWindowMouseMove = (e) => {
+                  if (downClientX !== null && Math.abs(e.clientX - downClientX) >= 6) {
+                    dragExceeded = true;
+                  }
+                };
+                onWindowMouseUp = (e) => {
+                  if (e.button !== 0 || downClientX === null) return;
+                  const didDrag = dragExceeded || Math.abs(e.clientX - downClientX) >= 6;
+                  downClientX = null;
+                  dragExceeded = false;
+                  clearWindowDragListeners();
+                  if (didDrag) armSuppressClick();
+                };
+                onWindowBlur = () => {
+                  const didDrag = dragExceeded;
+                  downClientX = null;
+                  dragExceeded = false;
+                  clearWindowDragListeners();
+                  if (didDrag) armSuppressClick();
+                };
+                onMouseDown = (e) => {
                   if (e.button !== 0) return;
-                  const left = u.cursor.left;
-                  if (left == null) return;
+                  clearWindowDragListeners();
+                  downClientX = e.clientX;
+                  dragExceeded = false;
+                  if (onWindowMouseMove) window.addEventListener('mousemove', onWindowMouseMove);
+                  if (onWindowMouseUp) window.addEventListener('mouseup', onWindowMouseUp);
+                  if (onWindowBlur) window.addEventListener('blur', onWindowBlur);
+                };
+                onClick = (e) => {
+                  if (suppressClick) {
+                    suppressClick = false;
+                    if (suppressClickTimer !== null) {
+                      window.clearTimeout(suppressClickTimer);
+                      suppressClickTimer = null;
+                    }
+                    return;
+                  }
+                  if (e.detail > 1) return;
+                  const left = e.clientX - u.over.getBoundingClientRect().left;
+                  if (!Number.isFinite(left) || left < 0 || left > u.over.clientWidth) return;
                   const val = u.posToVal(left, 'x');
                   const originalTs = originalTsRef.current;
                   const closestIdx =
                     originalTs.length > 0 ? findClosestIndexInSortedArray(originalTs, val) : 0;
-                  setFrameIndex(closestIdx);
-                });
+                  setFrameIndexRef.current(closestIdx);
+                };
+                u.over.addEventListener('dblclick', onDblClick);
+                u.over.addEventListener('mouseenter', onPointerEnter);
+                u.over.addEventListener('mouseleave', onPointerLeave);
+                u.over.addEventListener('mousedown', onMouseDown);
+                u.over.addEventListener('click', onClick);
               },
               destroy: (u) => {
+                clearWindowDragListeners();
+                if (suppressClickTimer !== null) {
+                  window.clearTimeout(suppressClickTimer);
+                  suppressClickTimer = null;
+                }
                 if (onDblClick) u.over.removeEventListener('dblclick', onDblClick);
                 if (onPointerEnter) u.over.removeEventListener('mouseenter', onPointerEnter);
                 if (onPointerLeave) u.over.removeEventListener('mouseleave', onPointerLeave);
+                if (onMouseDown) u.over.removeEventListener('mousedown', onMouseDown);
+                if (onClick) u.over.removeEventListener('click', onClick);
               },
             },
           };
@@ -379,7 +454,6 @@ export const SplitJointMiniPlot = React.memo(function SplitJointMiniPlot({
     hasState,
     actionLabel,
     stateLabel,
-    setFrameIndex,
     t,
     resolvedTheme,
   ]);

@@ -518,6 +518,15 @@
     },
     "groups": {
       "dimensions": "{{feature}} 的维度"
+    },
+    "zoom": {
+      "in": "放大",
+      "inTitle": "放大时间轴（可在图表上拖动框选区域，或 Ctrl+滚轮缩放）",
+      "out": "缩小",
+      "outTitle": "缩小时间轴",
+      "reset": "重置",
+      "resetTitle": "恢复全貌（也可双击图表）",
+      "rangeHint": "当前缩放区间 — 按住 Shift 拖动可平移，双击恢复全貌"
     }
   },
   "panels": {

@@ -84,6 +84,10 @@ if (!Number.isFinite(scale) || scale <= 0 || scale > 1) {
 // library entry 480,900 raw / 145,280 gzip (gzip fell under 147,000 by splitting
 // opfsTemp/fflate lazily; raw grew +4.9 KiB for Range TAR indexing, PAX/GNU
 // header parsing, and ranged image window tracking). Ceiling 476,000 -> 495,000 (~3%).
+// 2026-12-14 review (chart X-axis drag-zoom, pan, double-click reset, and zoom
+// controls in the lazy Dockview chunk):
+// webDockview 106,879 raw / 32,823 gzip (previously 96,289 / 29,162). Already lazy.
+// Ceiling 99,200 / 30,100 -> 110,000 / 33,500 (~3%).
 const budgets = {
   libEntry: { raw: 495_000, gzip: 147_000 },
   libCss: { raw: 360_000, gzip: 107_000 },
@@ -92,7 +96,7 @@ const budgets = {
   libDataLoader: { raw: 66_200, gzip: 17_600 },
   webDataLoader: { raw: 54_100, gzip: 15_800 },
   libDockview: { raw: 638_000, gzip: 149_500 },
-  webDockview: { raw: 99_200, gzip: 30_100 },
+  webDockview: { raw: 110_000, gzip: 33_500 },
   libWorkerWasm: { raw: 5_100_000, gzip: 1_735_000 },
   libWorkers: { raw: 459_000, gzip: 105_600 },
   webWorkerWasm: { raw: 5_100_000, gzip: 1_735_000 },

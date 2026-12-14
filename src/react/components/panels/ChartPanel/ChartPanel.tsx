@@ -7,7 +7,7 @@ import {
 } from '../../../contexts/LeRobotContext';
 import { useTheme } from '../../../contexts/ThemeContext';
 import { Button } from '@/ui';
-import { PanelRight } from 'lucide-react';
+import { PanelRight, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
 import { PanelEmptyState } from '../Common/PanelState';
 import { ChartJointFilterDropdown } from './ChartJointFilterDropdown';
 import { buildFeatureFilterTree, getVisibleJointNamesFromSelected } from '@/core';
@@ -23,6 +23,13 @@ import {
 import { SplitChartsSheet } from './Split/SplitChartsSheet';
 import { FeatureChart, type ChartGroupData } from './FeatureChart';
 import { ChartGroupsPlaceholder } from './ChartGroupsPlaceholder';
+import {
+  canZoomInRange,
+  clampZoomRange,
+  formatZoomRange,
+  zoomRangeAroundAnchor,
+  type TimeRange,
+} from './chartZoomModel';
 import {
   auxiliaryFilterNodes,
   buildFeatureChartGroups,
@@ -57,6 +64,13 @@ const ChartPanelContent: React.FC<ChartPanelProps> = ({ params }) => {
   const [showAction, setShowAction] = useState(true);
   const [showState, setShowState] = useState(true);
   const [splitSheetOpen, setSplitSheetOpen] = useState(false);
+  const [zoomState, setZoomState] = useState<{
+    info: typeof info;
+    episode: number | null;
+    xMin: number;
+    xMax: number;
+    range: TimeRange | null;
+  }>({ info, episode: selectedEpisodeIndex, xMin: 0, xMax: 1, range: null });
 
   // 默认显示所有数值特征，兼容 observation.xxx / action.xxx 的分散字段格式。
   const targetFeatures = useMemo(() => {
@@ -179,12 +193,82 @@ const ChartPanelContent: React.FC<ChartPanelProps> = ({ params }) => {
     if (frameTimes.length === 0) return [0, 1];
     return episodeTimeDomain(frameTimes[0]!, frameTimes.length, info?.fps || 30);
   }, [frameTimes, info?.fps]);
+  const [xMin, xMax] = xRange;
+
+  // Switching dataset, episode, or time domain resets zoom synchronously during render.
+  const zoomRange = useMemo<TimeRange | null>(() => {
+    const scopeMatches =
+      zoomState.info === info &&
+      zoomState.episode === selectedEpisodeIndex &&
+      zoomState.xMin === xMin &&
+      zoomState.xMax === xMax;
+    if (!scopeMatches || !zoomState.range) return null;
+    return clampZoomRange(zoomState.range, xRange);
+  }, [zoomState, info, selectedEpisodeIndex, xMin, xMax, xRange]);
+
+  const setZoomRange = useCallback(
+    (next: TimeRange | null) => {
+      const normalized = next ? clampZoomRange(next, xRange) : null;
+      setZoomState({
+        info,
+        episode: selectedEpisodeIndex,
+        xMin,
+        xMax,
+        range: normalized,
+      });
+    },
+    [info, selectedEpisodeIndex, xMin, xMax, xRange],
+  );
 
   const getPlayheadTime = useCallback(() => {
     const times = frameTimesRef.current;
     if (times.length === 0) return 0;
     return times[Math.max(0, Math.min(getFrameIndex(), times.length - 1))]!;
   }, [getFrameIndex]);
+
+  const hasDrawableSeries = useMemo(
+    () =>
+      groups.some(
+        (data) =>
+          !data.pending && data.group.series.some((series) => selectedSeriesIds.has(series.id)),
+      ),
+    [groups, selectedSeriesIds],
+  );
+  const activeXRange = zoomRange ?? xRange;
+  const canZoomIn = hasDrawableSeries && canZoomInRange(activeXRange, xRange);
+
+  const zoomByFactor = useCallback(
+    (factor: number) => {
+      setZoomState((prev) => {
+        const prevValid =
+          prev.info === info &&
+          prev.episode === selectedEpisodeIndex &&
+          prev.xMin === xMin &&
+          prev.xMax === xMax &&
+          prev.range
+            ? clampZoomRange(prev.range, xRange)
+            : null;
+        const current = prevValid ?? xRange;
+        const playhead = getPlayheadTime();
+        const anchor =
+          playhead >= current[0] && playhead <= current[1]
+            ? playhead
+            : (current[0] + current[1]) / 2;
+        return {
+          info,
+          episode: selectedEpisodeIndex,
+          xMin,
+          xMax,
+          range: zoomRangeAroundAnchor(current, xRange, anchor, factor),
+        };
+      });
+    },
+    [info, selectedEpisodeIndex, xMin, xMax, xRange, getPlayheadTime],
+  );
+
+  const handleZoomIn = useCallback(() => zoomByFactor(0.5), [zoomByFactor]);
+  const handleZoomOut = useCallback(() => zoomByFactor(2), [zoomByFactor]);
+  const handleResetZoom = useCallback(() => setZoomRange(null), [setZoomRange]);
 
   const subscribePlayheadTime = useCallback(
     (listener: (time: number) => void) =>
@@ -357,6 +441,57 @@ const ChartPanelContent: React.FC<ChartPanelProps> = ({ params }) => {
             <span className="max-w-[100px] truncate">{t('chart.split.open')}</span>
           </Button>
         </div>
+        {groups.length > 0 ? (
+          <div className="flex min-w-0 items-center gap-1">
+            {zoomRange ? (
+              <span
+                data-testid="chart-zoom-range"
+                className="font-mono text-[11px] tabular-nums text-muted-foreground px-1.5 py-0.5 rounded bg-muted/60 truncate max-w-[140px]"
+                title={t('chart.zoom.rangeHint')}
+              >
+                {formatZoomRange(zoomRange, t('units.second.short'))}
+              </span>
+            ) : null}
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-6 w-6 p-0 hover:bg-muted/50 outline-none shrink-0"
+              disabled={!canZoomIn}
+              aria-label={t('chart.zoom.in')}
+              title={t('chart.zoom.inTitle')}
+              onClick={handleZoomIn}
+            >
+              <ZoomIn className="h-3.5 w-3.5" aria-hidden />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-6 w-6 p-0 hover:bg-muted/50 outline-none shrink-0"
+              disabled={!zoomRange}
+              aria-label={t('chart.zoom.out')}
+              title={t('chart.zoom.outTitle')}
+              onClick={handleZoomOut}
+            >
+              <ZoomOut className="h-3.5 w-3.5" aria-hidden />
+            </Button>
+            {zoomRange ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-6 px-1.5 text-xs gap-1 hover:bg-muted/50 outline-none shrink-0"
+                aria-label={t('chart.zoom.reset')}
+                title={t('chart.zoom.resetTitle')}
+                onClick={handleResetZoom}
+              >
+                <RotateCcw className="h-3 w-3 shrink-0" aria-hidden />
+                <span>{t('chart.zoom.reset')}</span>
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       <div className="flex-1 min-h-0 relative">
@@ -367,6 +502,8 @@ const ChartPanelContent: React.FC<ChartPanelProps> = ({ params }) => {
             highlightedIds={highlightedIds}
             styleOf={styleOf}
             xRange={xRange}
+            zoomRange={zoomRange}
+            onZoomRangeChange={setZoomRange}
             frameAt={frameAt}
             getPlayheadTime={getPlayheadTime}
             subscribePlayheadTime={subscribePlayheadTime}

@@ -20,10 +20,26 @@
   border-radius: 0;
 }
 
+.chart-uplot .u-over {
+  cursor: crosshair;
+  user-select: none;
+}
+
+.chart-uplot .u-over[data-panning='true'] {
+  cursor: grabbing;
+}
+
 /* 选区框使用 design token（tokens 已是完整 oklch/hsl，不能再包 hsl()） */
+.chart-uplot .u-select,
+.chart-uplot .chart-zoom-selection {
+  background: color-mix(in oklch, var(--primary) 12%, transparent);
+  border-left: 1px solid color-mix(in oklch, var(--primary) 55%, transparent);
+  border-right: 1px solid color-mix(in oklch, var(--primary) 55%, transparent);
+}
+
 .chart-uplot .u-select {
-  background: color-mix(in oklch, var(--primary) 8%, transparent);
-  border: 1px solid color-mix(in oklch, var(--primary) 25%, transparent);
+  border-top: 1px solid color-mix(in oklch, var(--primary) 25%, transparent);
+  border-bottom: 1px solid color-mix(in oklch, var(--primary) 25%, transparent);
 }
 
 /* 避免 uPlot 容器带来的奇怪间距 */
