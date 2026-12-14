@@ -384,12 +384,12 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({ hasSidebar = true }) =
         aria-label={activeTask?.message || t('common.loading')}
       >
         <div className="h-2 w-full rounded-full bg-muted" />
-        <div className="flex h-8 items-center gap-2">
+        <div className="flex h-10 items-center gap-1.5">
           <div className="h-7 w-7 rounded bg-muted" />
           <div className="h-7 w-9 rounded bg-muted" />
-          <div className="h-7 w-7 rounded bg-muted" />
-          <div className="h-8 w-8 rounded-full bg-muted" />
-          <div className="h-7 w-7 rounded bg-muted" />
+          <div className="h-7 w-7 rounded-full bg-muted" />
+          <div className="h-10 w-10 rounded-full bg-muted" />
+          <div className="h-7 w-7 rounded-full bg-muted" />
           <div className="ml-2 h-4 w-28 rounded bg-muted" />
         </div>
       </div>
@@ -597,7 +597,7 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({ hasSidebar = true }) =
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                  className="h-7 w-7 rounded-full text-muted-foreground hover:text-foreground"
                   onClick={() => setFrameIndex(Math.max(0, getFrameIndex() - 1))}
                   disabled={isPlaybackTransportDisabled({ totalFrames, subtaskDialogOpen })}
                   aria-label={t('panels.keyboardShortcuts.prevFrame.action')}
@@ -619,18 +619,19 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({ hasSidebar = true }) =
               render={
                 <Button
                   variant="default"
-                  size="icon"
-                  className="mx-0.5 h-8 w-8 rounded-full shadow-xs transition-transform active:scale-95"
+                  size="icon-lg"
+                  className="mx-0.5 h-10 w-10 rounded-full shadow-sm transition-transform hover:scale-[1.03] active:scale-95"
                   onClick={handlePlayPauseClick}
                   disabled={isPlaybackTransportDisabled({ totalFrames, subtaskDialogOpen })}
                   aria-label={t('panels.keyboardShortcuts.playPause.action')}
+                  aria-pressed={isPlaying}
                 />
               }
             >
               {isPlaying ? (
-                <Pause className="size-3.5" />
+                <Pause className="size-5 fill-current" />
               ) : (
-                <Play className="size-3.5 fill-current" />
+                <Play className="size-5 translate-x-[1px] fill-current" />
               )}
             </TooltipTrigger>
             <TooltipContent side="top" className="flex items-center">
@@ -651,7 +652,7 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({ hasSidebar = true }) =
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                  className="h-7 w-7 rounded-full text-muted-foreground hover:text-foreground"
                   onClick={() => setFrameIndex(Math.min(totalFrames - 1, getFrameIndex() + 1))}
                   disabled={isPlaybackTransportDisabled({ totalFrames, subtaskDialogOpen })}
                   aria-label={t('panels.keyboardShortcuts.nextFrame.action')}

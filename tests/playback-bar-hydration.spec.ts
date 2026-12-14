@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  isKeyboardShortcutsBlockedByLoading,
   isPlaybackTransportDisabled,
   shouldShowPlaybackSkeleton,
 } from '../src/react/components/Playback/playbackReadiness';
@@ -40,5 +41,15 @@ describe('PlaybackBar timeline hydration', () => {
     expect(isPlaybackTransportDisabled({ totalFrames: 1, subtaskDialogOpen: false })).toBe(false);
     expect(isPlaybackTransportDisabled({ totalFrames: 0 })).toBe(true);
     expect(isPlaybackTransportDisabled({ totalFrames: 1835, subtaskDialogOpen: true })).toBe(true);
+  });
+
+  it('blocks keyboard shortcuts only while loading has not yet hydrated frames', () => {
+    expect(isKeyboardShortcutsBlockedByLoading({ totalFrames: 0, isLoading: true })).toBe(true);
+    expect(isKeyboardShortcutsBlockedByLoading({ totalFrames: 1, isLoading: true })).toBe(false);
+    expect(isKeyboardShortcutsBlockedByLoading({ totalFrames: 1835, isLoading: true })).toBe(false);
+    expect(isKeyboardShortcutsBlockedByLoading({ totalFrames: 0, isLoading: false })).toBe(false);
+    expect(isKeyboardShortcutsBlockedByLoading({ totalFrames: 1835, isLoading: false })).toBe(
+      false,
+    );
   });
 });
