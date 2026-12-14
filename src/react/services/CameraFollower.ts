@@ -16,6 +16,12 @@ const TRIM_STOP_FRAMES = 0.5;
 const DRIFT_SMOOTHING = 0.1;
 /** Minimum time between playbackRate changes. */
 const MIN_RATE_CHANGE_INTERVAL_MS = 250;
+/** Tolerance (seconds) below which a seek is treated as a no-op. */
+const NOOP_SEEK_EPSILON_S = 1e-4;
+/** Watchdog check interval while this follower holds the playback clock (ms). */
+export const HOLD_WATCHDOG_INTERVAL_MS = 1_000;
+/** Maximum continuous hold before releasing to prevent permanent playback deadlock (ms). */
+export const HOLD_WATCHDOG_MAX_MS = 5_000;
 const HAVE_METADATA = 1;
 const HAVE_FUTURE_DATA = 3;
 
@@ -55,6 +61,9 @@ export class CameraFollower {
   private seeking = false;
   private seekPending = false;
   private held = false;
+  private holdTimedOut = false;
+  private holdTimer: ReturnType<typeof setTimeout> | null = null;
+  private holdStartedAt = 0;
   private failed = false;
   private seenSeekVersion = -1;
   private frameCallback: number | null = null;
@@ -76,22 +85,37 @@ export class CameraFollower {
     };
     on('loadedmetadata', () => {
       this.failed = false;
+      this.holdTimedOut = false;
       this.seenSeekVersion = -1;
       this.sync();
     });
-    on('waiting', () => this.holdIfPlaying());
+    on('waiting', () => {
+      if (!this.video.ended) this.holdIfPlaying();
+    });
     on('seeked', () => this.onSeeked());
-    on('canplay', () => this.releaseIfReady());
-    on('canplaythrough', () => this.releaseIfReady());
-    on('playing', () => this.releaseIfReady());
+    const onReady = () => {
+      this.holdTimedOut = false;
+      this.releaseIfReady();
+    };
+    on('canplay', onReady);
+    on('canplaythrough', onReady);
+    on('playing', onReady);
+    on('ended', () => {
+      this.seeking = false;
+      this.seekPending = false;
+      this.release();
+    });
     on('error', () => {
       this.failed = true;
       this.seeking = false;
+      this.seekPending = false;
       this.release();
     });
     on('emptied', () => {
       this.seeking = false;
       this.seekPending = false;
+      this.holdTimedOut = false;
+      this.release();
     });
     this.watchFrames();
   }
@@ -108,8 +132,10 @@ export class CameraFollower {
     const fps = this.options.fps() || 30;
     const seekRequested = this.clock.seekVersion !== this.seenSeekVersion;
     this.seenSeekVersion = this.clock.seekVersion;
+    if (seekRequested) this.holdTimedOut = false;
 
     if (!this.clock.isPlaying) {
+      this.holdTimedOut = false;
       this.release();
       if (!video.paused) video.pause();
       // Compare with the clamped target, not the frame: a video shorter than
@@ -136,11 +162,26 @@ export class CameraFollower {
       this.holdIfPlaying();
       return;
     }
-    if (video.readyState < HAVE_FUTURE_DATA) this.holdIfPlaying();
+    if (video.ended) {
+      if (this.held) this.release();
+      return;
+    }
+    if (video.readyState < HAVE_FUTURE_DATA) {
+      if (this.holdIfPlaying()) return;
+    } else if (this.held) {
+      this.release();
+      return;
+    }
     if (this.clock.isRunning) {
       if (Math.abs(video.playbackRate - this.clock.playbackRate) > MAX_RATE_TRIM) {
         video.playbackRate = this.clock.playbackRate;
       }
+      if (video.paused) void video.play().catch(() => undefined);
+    } else if (this.held && video.readyState < HAVE_FUTURE_DATA) {
+      // This follower is holding the clock while buffering future frames. Never
+      // call video.pause() here: in Chromium's VideoRendererImpl, pausing at
+      // HAVE_CURRENT_DATA freezes readyState at 2 indefinitely. Keep playback
+      // engaged so the decoder advances to HAVE_FUTURE_DATA and fires canplay.
       if (video.paused) void video.play().catch(() => undefined);
     } else {
       // Held (another camera buffers): pause. A camera more than a couple of
@@ -194,9 +235,18 @@ export class CameraFollower {
       this.seekPending = true;
       return;
     }
+    const before = this.video.currentTime;
+    if (!this.video.seeking && Math.abs(before - time) < NOOP_SEEK_EPSILON_S) {
+      return;
+    }
     this.seeking = true;
     this.holdIfPlaying();
     this.video.currentTime = time;
+    if (!this.video.seeking && Math.abs(this.video.currentTime - before) < 1e-6) {
+      // Clamped/no-op seek (e.g. already at media end): browser will not fire `seeked`.
+      this.seeking = false;
+      this.releaseIfReady();
+    }
   }
 
   private onSeeked(): void {
@@ -205,28 +255,88 @@ export class CameraFollower {
       this.seekPending = false;
       // Recompute from the clock: the latest target wins.
       this.seenSeekVersion = -1;
+      this.sync();
+      return;
+    }
+    if (this.video.readyState >= HAVE_FUTURE_DATA || this.video.ended) {
+      const wasHeld = this.held;
+      this.release();
+      if (!wasHeld) this.sync();
+      return;
     }
     this.sync();
-    this.releaseIfReady();
   }
 
-  private holdIfPlaying(): void {
-    if (this.disposed || this.failed || !this.clock.isPlaying || this.held) return;
+  private holdIfPlaying(): boolean {
+    if (this.disposed || this.failed || !this.clock.isPlaying || this.held || this.holdTimedOut) {
+      return false;
+    }
     this.held = true;
+    this.holdStartedAt = Date.now();
+    this.scheduleHoldWatchdog();
     this.clock.hold(this.options.id);
+    return true;
   }
 
   private releaseIfReady(): void {
-    if (this.seeking || this.video.readyState < HAVE_FUTURE_DATA) return;
+    if (this.seeking) return;
+    if (this.video.readyState < HAVE_FUTURE_DATA && !this.video.ended) return;
     const wasHeld = this.held;
     this.release();
     if (wasHeld) this.sync();
   }
 
   private release(): void {
+    this.clearHoldWatchdog();
     if (!this.held) return;
     this.held = false;
     this.clock.release(this.options.id);
+  }
+
+  private scheduleHoldWatchdog(): void {
+    this.clearHoldWatchdog();
+    this.holdTimer = setTimeout(() => {
+      this.holdTimer = null;
+      this.onHoldWatchdog();
+    }, HOLD_WATCHDOG_INTERVAL_MS);
+  }
+
+  private clearHoldWatchdog(): void {
+    if (this.holdTimer != null) {
+      clearTimeout(this.holdTimer);
+      this.holdTimer = null;
+    }
+  }
+
+  private onHoldWatchdog(): void {
+    if (this.disposed || !this.held) return;
+    if (this.failed || !this.clock.isPlaying || this.video.ended) {
+      this.seeking = false;
+      this.seekPending = false;
+      this.release();
+      return;
+    }
+    if (this.seeking && !this.video.seeking) {
+      // Browser never started or already completed the seek without a `seeked` event.
+      this.seeking = false;
+      this.seekPending = false;
+    }
+    if (!this.seeking && this.video.readyState >= HAVE_FUTURE_DATA) {
+      this.releaseIfReady();
+      return;
+    }
+    if (!this.seeking && this.video.paused) {
+      void this.video.play().catch(() => undefined);
+    }
+    if (Date.now() - this.holdStartedAt >= HOLD_WATCHDOG_MAX_MS) {
+      // Bounded hold recovery so one wedged camera never freezes the clock forever.
+      this.seeking = false;
+      this.seekPending = false;
+      this.holdTimedOut = true;
+      this.release();
+      return;
+    }
+    this.scheduleHoldWatchdog();
   }
 
   private watchFrames(): void {

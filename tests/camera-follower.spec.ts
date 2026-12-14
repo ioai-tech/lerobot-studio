@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest';
-import { CameraFollower } from '../src/react/services/CameraFollower';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  CameraFollower,
+  HOLD_WATCHDOG_INTERVAL_MS,
+  HOLD_WATCHDOG_MAX_MS,
+} from '../src/react/services/CameraFollower';
 import { PlaybackClock, timeOfFrame } from '../src/react/services/PlaybackClock';
 
 const FPS = 10;
@@ -207,5 +211,330 @@ describe('CameraFollower', () => {
     await settle();
     expect(t.video.seeks.at(-1)).toBeCloseTo(1.5, 5);
     t.follower.dispose();
+  });
+});
+
+type Listener = () => void;
+
+interface MockVideoOptions {
+  currentTime?: number;
+  duration?: number;
+  readyState?: number;
+  paused?: boolean;
+  ended?: boolean;
+  clampAt?: number;
+}
+
+function createMockVideo(opts: MockVideoOptions = {}) {
+  const listeners = new Map<string, Set<Listener>>();
+  let _currentTime = opts.currentTime ?? 0;
+  let _seeking = false;
+  let _paused = opts.paused ?? true;
+  let _readyState = opts.readyState ?? 4;
+  let _ended = opts.ended ?? false;
+  const duration = opts.duration ?? 60;
+  const clampAt = opts.clampAt;
+
+  const play = vi.fn(() => {
+    _paused = false;
+    return Promise.resolve();
+  });
+  const pause = vi.fn(() => {
+    _paused = true;
+  });
+
+  return {
+    duration,
+    playbackRate: 1,
+    get currentTime() {
+      return _currentTime;
+    },
+    set currentTime(val: number) {
+      const next = clampAt != null ? Math.min(val, clampAt) : val;
+      if (Math.abs(next - _currentTime) < 1e-9) {
+        // Clamped / no-op: browser does not enter seeking or fire seeked.
+        return;
+      }
+      _currentTime = next;
+      _seeking = true;
+    },
+    get seeking() {
+      return _seeking;
+    },
+    set seeking(val: boolean) {
+      _seeking = val;
+    },
+    get paused() {
+      return _paused;
+    },
+    set paused(val: boolean) {
+      _paused = val;
+    },
+    get readyState() {
+      return _readyState;
+    },
+    set readyState(val: number) {
+      _readyState = val;
+    },
+    get ended() {
+      return _ended;
+    },
+    set ended(val: boolean) {
+      _ended = val;
+    },
+    play,
+    pause,
+    addEventListener(type: string, fn: Listener) {
+      let set = listeners.get(type);
+      if (!set) {
+        set = new Set();
+        listeners.set(type, set);
+      }
+      set.add(fn);
+    },
+    removeEventListener(type: string, fn: Listener) {
+      listeners.get(type)?.delete(fn);
+    },
+    emit(type: string) {
+      if (type === 'seeked') _seeking = false;
+      for (const fn of [...(listeners.get(type) ?? [])]) fn();
+    },
+  };
+}
+
+describe('CameraFollower buffering and seek deadlock prevention', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('never pauses the buffering camera itself on waiting (readyState 2) while pausing siblings', () => {
+    const clock = new PlaybackClock(() => 0);
+    const camA = createMockVideo({ currentTime: 10, readyState: 4, paused: true });
+    const camB = createMockVideo({ currentTime: 10, readyState: 4, paused: true });
+
+    const range = () => ({ start: 0, end: 60 });
+    const followerA = new CameraFollower(camA as unknown as HTMLVideoElement, clock, {
+      id: 'camA',
+      fps: () => 30,
+      range,
+    });
+    const followerB = new CameraFollower(camB as unknown as HTMLVideoElement, clock, {
+      id: 'camB',
+      fps: () => 30,
+      range,
+    });
+
+    clock.seek(10);
+    camA.emit('seeked');
+    camB.emit('seeked');
+    clock.play();
+    expect(clock.isRunning).toBe(true);
+    expect(camA.paused).toBe(false);
+    expect(camB.paused).toBe(false);
+
+    camA.pause.mockClear();
+    camB.pause.mockClear();
+
+    // Cam A hits a buffer underrun while playing.
+    camA.readyState = 2;
+    camA.emit('waiting');
+
+    expect(clock.isPlaying).toBe(true);
+    expect(clock.isRunning).toBe(false);
+    expect(clock.holders).toEqual(['camA']);
+    // Sibling pauses, but buffering self-holder MUST NOT pause (Chromium freezes readyState at 2).
+    expect(camA.pause).not.toHaveBeenCalled();
+    expect(camA.paused).toBe(false);
+    expect(camB.pause).toHaveBeenCalledTimes(1);
+    expect(camB.paused).toBe(true);
+
+    // Cam A decodes future frames and fires canplay.
+    camA.readyState = 4;
+    camA.emit('canplay');
+
+    expect(clock.isRunning).toBe(true);
+    expect(clock.holders).toEqual([]);
+    expect(camA.paused).toBe(false);
+    expect(camB.paused).toBe(false);
+
+    followerA.dispose();
+    followerB.dispose();
+  });
+
+  it('releases hold before sync on seeked when readyState >= 3 and keeps decoding when readyState === 2', () => {
+    const clock = new PlaybackClock(() => 0);
+    const camReady = createMockVideo({ currentTime: 0, readyState: 4, paused: true });
+    const camBuffering = createMockVideo({ currentTime: 0, readyState: 4, paused: true });
+
+    const range = () => ({ start: 0, end: 60 });
+    const f1 = new CameraFollower(camReady as unknown as HTMLVideoElement, clock, {
+      id: 'ready',
+      fps: () => 30,
+      range,
+    });
+    const f2 = new CameraFollower(camBuffering as unknown as HTMLVideoElement, clock, {
+      id: 'buffering',
+      fps: () => 30,
+      range,
+    });
+
+    clock.play();
+    clock.seek(18.9);
+
+    expect(clock.isRunning).toBe(false);
+    expect(clock.holders).toEqual(['ready', 'buffering']);
+
+    // First camera finishes seeking at readyState 2 (HAVE_CURRENT_DATA): must keep/start playing to decode.
+    camBuffering.readyState = 2;
+    camBuffering.paused = true;
+    camBuffering.pause.mockClear();
+    camBuffering.play.mockClear();
+    camBuffering.emit('seeked');
+
+    expect(clock.holders).toEqual(['ready', 'buffering']);
+    expect(camBuffering.pause).not.toHaveBeenCalled();
+    expect(camBuffering.play).toHaveBeenCalled();
+
+    // Second camera finishes seeking at readyState 4: releases its own hold before sync.
+    camReady.readyState = 4;
+    camReady.emit('seeked');
+    expect(clock.holders).toEqual(['buffering']);
+
+    // Buffering camera finally reaches readyState 3 and fires canplay.
+    camBuffering.readyState = 3;
+    camBuffering.emit('canplay');
+    expect(clock.isRunning).toBe(true);
+    expect(camReady.paused).toBe(false);
+    expect(camBuffering.paused).toBe(false);
+
+    f1.dispose();
+    f2.dispose();
+  });
+
+  it('calls play() when starting playback from paused state at readyState === 2', () => {
+    const clock = new PlaybackClock(() => 0);
+    const cam = createMockVideo({ currentTime: 5, readyState: 2, paused: true });
+    const follower = new CameraFollower(cam as unknown as HTMLVideoElement, clock, {
+      id: 'cam',
+      fps: () => 30,
+      range: () => ({ start: 0, end: 60 }),
+    });
+
+    clock.seek(5);
+    cam.emit('seeked');
+    cam.play.mockClear();
+    cam.pause.mockClear();
+
+    clock.play();
+
+    // Clock is held until readyState >= 3, AND video.play() was called to kick decoding.
+    expect(clock.isPlaying).toBe(true);
+    expect(clock.isRunning).toBe(false);
+    expect(clock.holders).toEqual(['cam']);
+    expect(cam.play).toHaveBeenCalledTimes(1);
+    expect(cam.pause).not.toHaveBeenCalled();
+
+    cam.readyState = 3;
+    cam.emit('playing');
+    expect(clock.isRunning).toBe(true);
+
+    follower.dispose();
+  });
+
+  it('guards no-op and media-end clamped seekTo so seeking never wedges', () => {
+    const clock = new PlaybackClock(() => 0);
+    const cam = createMockVideo({
+      currentTime: 19.95,
+      duration: 20,
+      readyState: 4,
+      paused: true,
+      clampAt: 19.95,
+    });
+    const follower = new CameraFollower(cam as unknown as HTMLVideoElement, clock, {
+      id: 'cam',
+      fps: () => 30,
+      range: () => ({ start: 0, end: 20 }),
+    });
+
+    clock.seek(19.99);
+    clock.play();
+
+    expect(clock.isRunning).toBe(true);
+    expect(clock.holders).toEqual([]);
+    expect(cam.paused).toBe(false);
+
+    follower.dispose();
+  });
+
+  it('recovers via bounded hold watchdog when seeked/canplay is missed or video stays wedged', () => {
+    const clock = new PlaybackClock(() => 0);
+    const camWedged = createMockVideo({ currentTime: 10, readyState: 2, paused: true });
+    const camHealthy = createMockVideo({ currentTime: 10, readyState: 4, paused: true });
+    const range = () => ({ start: 0, end: 60 });
+
+    const fWedged = new CameraFollower(camWedged as unknown as HTMLVideoElement, clock, {
+      id: 'wedged',
+      fps: () => 30,
+      range,
+    });
+    const fHealthy = new CameraFollower(camHealthy as unknown as HTMLVideoElement, clock, {
+      id: 'healthy',
+      fps: () => 30,
+      range,
+    });
+
+    clock.seek(10);
+    camWedged.emit('seeked');
+    camHealthy.emit('seeked');
+    clock.play();
+    expect(clock.isRunning).toBe(false);
+    expect(clock.holders).toEqual(['wedged']);
+
+    vi.advanceTimersByTime(HOLD_WATCHDOG_INTERVAL_MS);
+    expect(clock.isRunning).toBe(false);
+
+    vi.advanceTimersByTime(HOLD_WATCHDOG_MAX_MS);
+    expect(clock.isRunning).toBe(true);
+    expect(clock.holders).toEqual([]);
+    expect(camHealthy.paused).toBe(false);
+
+    camWedged.readyState = 4;
+    camWedged.emit('canplay');
+    camWedged.readyState = 2;
+    camWedged.emit('waiting');
+    expect(clock.holders).toEqual(['wedged']);
+
+    camWedged.readyState = 4;
+    vi.advanceTimersByTime(HOLD_WATCHDOG_INTERVAL_MS);
+    expect(clock.isRunning).toBe(true);
+    expect(clock.holders).toEqual([]);
+
+    fWedged.dispose();
+    fHealthy.dispose();
+  });
+
+  it('releases hold when a shorter camera reaches ended', () => {
+    const clock = new PlaybackClock(() => 0);
+    const cam = createMockVideo({ currentTime: 19.9, duration: 20, readyState: 2, paused: false });
+    const follower = new CameraFollower(cam as unknown as HTMLVideoElement, clock, {
+      id: 'short',
+      fps: () => 30,
+      range: () => ({ start: 0, end: 25 }),
+    });
+
+    clock.seek(19.9);
+    clock.play();
+    expect(clock.holders).toEqual(['short']);
+
+    cam.ended = true;
+    cam.emit('ended');
+    expect(clock.isRunning).toBe(true);
+    expect(clock.holders).toEqual([]);
+
+    follower.dispose();
   });
 });
