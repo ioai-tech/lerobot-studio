@@ -518,6 +518,15 @@
     },
     "groups": {
       "dimensions": "Dimensions of {{feature}}"
+    },
+    "zoom": {
+      "in": "Zoom in",
+      "inTitle": "Zoom in time axis (or drag across chart to select a range; Ctrl+scroll)",
+      "out": "Zoom out",
+      "outTitle": "Zoom out time axis",
+      "reset": "Reset",
+      "resetTitle": "Reset zoom to full timeline (or double-click chart)",
+      "rangeHint": "Zoomed time window — Shift+drag to pan, double-click to reset"
     }
   },
   "panels": {

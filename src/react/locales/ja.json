@@ -518,6 +518,15 @@
     },
     "groups": {
       "dimensions": "{{feature}} の次元"
+    },
+    "zoom": {
+      "in": "拡大",
+      "inTitle": "時間軸を拡大（グラフ上をドラッグして範囲選択、または Ctrl+スクロール）",
+      "out": "縮小",
+      "outTitle": "時間軸を縮小",
+      "reset": "リセット",
+      "resetTitle": "全体表示に戻す（グラフをダブルクリックでも可）",
+      "rangeHint": "拡大中の時間範囲 — Shift+ドラッグで移動、ダブルクリックでリセット"
     }
   },
   "panels": {
