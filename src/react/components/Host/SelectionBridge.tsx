@@ -48,7 +48,7 @@ export function SelectionBridge({
     subscribeSelectionSettled,
   } = useLeRobotData();
   const { selectedEpisodeIndex, selectEpisode } = useLeRobotSelection();
-  const { isPlaying, currentFrames, setFrameIndex } = useLeRobotPlayback();
+  const { isPlaying, currentFrames = [], setFrameIndex } = useLeRobotPlayback();
   const { selectedSegmentId } = useLeRobotSegments();
   const fps = info?.fps || 30;
 

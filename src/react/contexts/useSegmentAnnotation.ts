@@ -547,15 +547,20 @@ export function useSegmentAnnotation({
     explicitDeselectRef.current = false;
   }, [episodeSegments.length]);
 
-  // Auto-select the sole segment of an episode when none is selected so its
-  // nested subtasks and inspector are immediately usable without an extra click.
+  // Auto-select the sole segment when structure is locked (or when review-loop selection is off
+  // and it already carries subtasks) so subtasks and inspector are usable without an extra click.
   useEffect(() => {
-    if (selectedSegmentId == null && !explicitDeselectRef.current && episodeSegments.length === 1) {
+    if (
+      selectedSegmentId == null &&
+      !explicitDeselectRef.current &&
+      episodeSegments.length === 1 &&
+      (structureReadOnly || (!segmentReview && episodeSegments[0].subtasks.length > 0))
+    ) {
       const only = episodeSegments[0];
       selectedSegmentIdRef.current = only.id;
       setSelectedSegmentId(only.id);
     }
-  }, [episodeSegments, selectedSegmentId]);
+  }, [episodeSegments, segmentReview, selectedSegmentId, structureReadOnly]);
 
   const pendingSeekRef = useRef<{ episodeIndex: number; frame: number } | null>(null);
   const flushPendingSeek = useCallback(
