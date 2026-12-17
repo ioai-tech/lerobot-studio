@@ -22,6 +22,13 @@ interface ResizableSidebarProps {
    * the container (for a container whose height follows its content).
    */
   defaultStackedHeight?: number;
+  /**
+   * Horizontal collapse: keeps the sidebar mounted (preserving resized width
+   * and child UI state) while collapsing its width smoothly to 0px and marking
+   * it `inert` / `aria-hidden`.
+   * @defaultValue false
+   */
+  collapsed?: boolean;
 }
 
 /** Smallest content area kept beside or above the sidebar while dragging (px). */
@@ -42,8 +49,10 @@ export const ResizableSidebar: React.FC<ResizableSidebarProps> = ({
   orientation = 'horizontal',
   handleLabel,
   defaultStackedHeight,
+  collapsed = false,
 }) => {
   const vertical = orientation === 'vertical';
+  const isCollapsed = !vertical && collapsed;
   const [width, setWidth] = useState(defaultWidth);
   /** Stacked height in px once the user has dragged; null keeps the default share. */
   const [height, setHeight] = useState<number | null>(null);
@@ -194,12 +203,19 @@ export const ResizableSidebar: React.FC<ResizableSidebarProps> = ({
               : `0 0 ${STACKED_DEFAULT_SHARE * 100}%`,
         minHeight: MIN_STACKED_HEIGHT_PX,
       }
-    : {
-        width: `${renderedWidth}px`,
-        minWidth: `${minWidth}px`,
-        maxWidth: `${maxWidth}px`,
-        transition: isResizing ? 'none' : 'width 0.2s ease-out',
-      };
+    : isCollapsed
+      ? {
+          width: '0px',
+          minWidth: '0px',
+          maxWidth: '0px',
+          transition: isResizing ? 'none' : 'width 0.2s ease-out',
+        }
+      : {
+          width: `${renderedWidth}px`,
+          minWidth: `${minWidth}px`,
+          maxWidth: `${maxWidth}px`,
+          transition: isResizing ? 'none' : 'width 0.2s ease-out',
+        };
 
   const sidebar = (
     <div
@@ -207,8 +223,11 @@ export const ResizableSidebar: React.FC<ResizableSidebarProps> = ({
       ref={sidebarRef}
       data-testid="lerobot-resizable-sidebar"
       data-orientation={orientation}
+      data-collapsed={isCollapsed ? 'true' : undefined}
+      aria-hidden={isCollapsed || undefined}
+      inert={isCollapsed || undefined}
       className={`flex min-h-0 min-w-0 shrink-0 flex-col overflow-x-hidden bg-background ${
-        vertical ? 'border-t' : 'h-full border-r'
+        vertical ? 'border-t' : isCollapsed ? 'h-full' : 'h-full border-r'
       } ${className}`}
       style={sidebarStyle}
     >
@@ -243,5 +262,6 @@ export const ResizableSidebar: React.FC<ResizableSidebarProps> = ({
 
   // The handle sits between content and sidebar in both layouts. Keyed, so React
   // moves (not remounts) the sidebar when the orientation flips.
+  if (isCollapsed) return sidebar;
   return <>{vertical ? [splitter, sidebar] : [sidebar, splitter]}</>;
 };

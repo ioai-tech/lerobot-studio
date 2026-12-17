@@ -1,4 +1,10 @@
-import { inTimeToFrame, outTimeToFrame, type SegmentSubtask } from '@/core';
+import {
+  frameToInTime,
+  frameToOutTime,
+  inTimeToFrame,
+  outTimeToFrame,
+  type SegmentSubtask,
+} from '@/core';
 
 export interface SubtaskDraftValidationInput {
   label: string;
@@ -8,6 +14,16 @@ export interface SubtaskDraftValidationInput {
   minFrame: number;
   maxFrame: number;
   existingSubtasks: readonly SegmentSubtask[];
+  /**
+   * Original integer start frame before editing; preserved losslessly when
+   * `inText` still matches `frameToInTime(originalStartFrame, fps)` (important at >100 fps).
+   */
+  originalStartFrame?: number;
+  /**
+   * Original integer end frame before editing; preserved losslessly when
+   * `outText` still matches `frameToOutTime(originalEndFrame, fps)` (important at >100 fps).
+   */
+  originalEndFrame?: number;
 }
 
 export type SubtaskDraftValidationResult =
@@ -19,6 +35,28 @@ export type SubtaskDraftValidationResult =
       overlapLabel?: string;
     };
 
+/** Resolve `In` / `Out` text to frames while preserving untouched original frames at >100 fps. */
+export function resolveSubtaskDraftFrames(input: {
+  inText: string;
+  outText: string;
+  fps: number;
+  originalStartFrame?: number;
+  originalEndFrame?: number;
+}): { startFrame: number | null; endFrame: number | null } {
+  const rate = input.fps > 0 ? input.fps : 30;
+  const startFrame =
+    input.originalStartFrame != null &&
+    input.inText.trim() === frameToInTime(input.originalStartFrame, rate)
+      ? input.originalStartFrame
+      : inTimeToFrame(input.inText, rate);
+  const endFrame =
+    input.originalEndFrame != null &&
+    input.outText.trim() === frameToOutTime(input.originalEndFrame, rate)
+      ? input.originalEndFrame
+      : outTimeToFrame(input.outText, rate);
+  return { startFrame, endFrame };
+}
+
 /** Pure validator for `EditSubtaskDialog` so time-range, bounds, and overlap rules are unit-testable. */
 export function validateSubtaskDraft(
   input: SubtaskDraftValidationInput,
@@ -27,12 +65,10 @@ export function validateSubtaskDraft(
   if (!label) {
     return { ok: false, field: 'label', code: 'LABEL_REQUIRED' };
   }
-  const rate = input.fps > 0 ? input.fps : 30;
-  const startFrame = inTimeToFrame(input.inText, rate);
+  const { startFrame, endFrame } = resolveSubtaskDraftFrames(input);
   if (startFrame == null) {
     return { ok: false, field: 'in', code: 'TIME_INVALID' };
   }
-  const endFrame = outTimeToFrame(input.outText, rate);
   if (endFrame == null) {
     return { ok: false, field: 'out', code: 'TIME_INVALID' };
   }

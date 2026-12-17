@@ -393,6 +393,28 @@ describe('validateSubtaskDraft (EditSubtaskDialog validation)', () => {
       }),
     ).toEqual({ ok: false, field: 'range', code: 'OVERLAP', overlapLabel: 'approach' });
   });
+
+  it('preserves exact integer frames on untouched fields at >100 fps (lossless label-only rename)', () => {
+    // At 200 fps, 1-frame subtask [1, 1] formats as 0:00.01–0:00.01 (0.005s–0.010s -> 0:00.01–0:00.01)
+    // which would round to startFrame > endFrame if reparsed via 0.01s; preserving untouched original frames keeps it valid!
+    const flushNeighbors = [
+      { startFrame: 0, endFrame: 0, label: 'before' },
+      { startFrame: 2, endFrame: 10, label: 'after' },
+    ];
+    expect(
+      validateSubtaskDraft({
+        label: 'renamed',
+        inText: '0:00.01',
+        outText: '0:00.01',
+        fps: 200,
+        minFrame: 0,
+        maxFrame: 199,
+        existingSubtasks: flushNeighbors,
+        originalStartFrame: 1,
+        originalEndFrame: 1,
+      }),
+    ).toEqual({ ok: true, label: 'renamed', startFrame: 1, endFrame: 1 });
+  });
 });
 
 describe('resolveSeekRequestFrame', () => {

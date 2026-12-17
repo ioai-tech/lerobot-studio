@@ -130,7 +130,9 @@ export function SelectionBridge({
 
   const lastSeekIdRef = useRef<number | string | null>(null);
   const pendingSeekRef = useRef<{
+    id: number | string;
     episodeIndex: number;
+    fromEpisode: number | null;
     frame?: number;
     timeSeconds?: number;
   } | null>(null);
@@ -144,12 +146,19 @@ export function SelectionBridge({
     if (targetEpisode !== selectedEpisodeIndex) {
       lastSeekIdRef.current = seekRequest.id;
       if (!episodes.some((episode) => episode.episode_index === targetEpisode)) return;
+      const requestId = seekRequest.id;
       pendingSeekRef.current = {
+        id: requestId,
         episodeIndex: targetEpisode,
+        fromEpisode: selectedEpisodeIndex,
         frame: seekRequest.frame,
         timeSeconds: seekRequest.timeSeconds,
       };
-      void selectEpisode(targetEpisode);
+      void selectEpisode(targetEpisode).then((ok) => {
+        if (!ok && pendingSeekRef.current?.id === requestId) {
+          pendingSeekRef.current = null;
+        }
+      });
       return;
     }
     if (isLoading || currentFrames.length === 0) return;
@@ -168,13 +177,20 @@ export function SelectionBridge({
     setFrameIndex,
   ]);
 
-  // Complete a cross-episode seekRequest once the target episode's frames finish loading.
+  // Complete a cross-episode seekRequest once the target episode's frames finish loading,
+  // and abandon it if the user navigates to a different episode first.
   useEffect(() => {
     const pending = pendingSeekRef.current;
-    if (!pending || isLoading || selectedEpisodeIndex !== pending.episodeIndex) return;
-    if (currentFrames.length === 0) return;
-    pendingSeekRef.current = null;
-    setFrameIndex(resolveSeekRequestFrame(pending, fps, currentFrames.length));
+    if (!pending || isLoading) return;
+    if (selectedEpisodeIndex === pending.episodeIndex) {
+      if (currentFrames.length === 0) return;
+      pendingSeekRef.current = null;
+      setFrameIndex(resolveSeekRequestFrame(pending, fps, currentFrames.length));
+      return;
+    }
+    if (selectedEpisodeIndex !== pending.fromEpisode) {
+      pendingSeekRef.current = null;
+    }
   }, [currentFrames.length, fps, isLoading, selectedEpisodeIndex, setFrameIndex]);
 
   useEffect(

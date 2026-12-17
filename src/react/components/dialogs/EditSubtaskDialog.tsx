@@ -20,7 +20,11 @@ import {
   usePortalContainer,
 } from '@/ui';
 import { TimeField } from '../Segments/TimeField';
-import { validateSubtaskDraft, type SubtaskDraftValidationResult } from './subtaskDraft';
+import {
+  resolveSubtaskDraftFrames,
+  validateSubtaskDraft,
+  type SubtaskDraftValidationResult,
+} from './subtaskDraft';
 
 export interface EditSubtaskSavePayload {
   label: string;
@@ -120,30 +124,50 @@ export const EditSubtaskDialog: React.FC<EditSubtaskDialogProps> = ({
   const commitTime = (edge: 'start' | 'end', text: string): string | null => {
     if (edge === 'start') inTextRef.current = text;
     else outTextRef.current = text;
-    const frame = edge === 'start' ? inTimeToFrame(text, rate) : outTimeToFrame(text, rate);
-    if (frame == null) return t('segments.inspector.timeInvalid');
-    const nextStart = edge === 'start' ? frame : draftStart;
-    const nextEnd = edge === 'end' ? frame : draftEnd;
+    const rateCheck = edge === 'start' ? inTimeToFrame(text, rate) : outTimeToFrame(text, rate);
+    if (rateCheck == null) return t('segments.inspector.timeInvalid');
+
+    // Validate the combined (In, Out) pair so moving both edges across a neighbor
+    // never leaves a stale error stuck on one TimeField once the other edge moves.
+    const { startFrame: nextStart, endFrame: nextEnd } = resolveSubtaskDraftFrames({
+      inText: inTextRef.current,
+      outText: outTextRef.current,
+      fps: rate,
+      originalStartFrame: startFrame,
+      originalEndFrame: endFrame,
+    });
+    if (nextStart != null) setDraftStart(nextStart);
+    if (nextEnd != null) setDraftEnd(nextEnd);
+
+    if (nextStart == null || nextEnd == null) {
+      setError(t('segments.inspector.timeInvalid'));
+      return null;
+    }
     if (nextStart > nextEnd) {
-      return t('segments.refusal.RANGE_INVALID');
+      setError(t('segments.refusal.RANGE_INVALID'));
+      return null;
     }
     if (nextStart < minFrame || nextEnd > resolvedMaxFrame) {
-      return t('subtask.errorOutOfBounds', {
-        min: frameToInTime(minFrame, rate),
-        max: frameToOutTime(resolvedMaxFrame, rate),
-      });
+      setError(
+        t('subtask.errorOutOfBounds', {
+          min: frameToInTime(minFrame, rate),
+          max: frameToOutTime(resolvedMaxFrame, rate),
+        }),
+      );
+      return null;
     }
     const overlap = existingSubtasks.find(
       (other) => nextStart <= other.endFrame && other.startFrame <= nextEnd,
     );
     if (overlap) {
       const name = overlap.label || overlap.labelHint;
-      return name
-        ? t('subtask.errorOverlapNamed', { label: name })
-        : t('segments.refusal.SUBTASK_OVERLAP');
+      setError(
+        name
+          ? t('subtask.errorOverlapNamed', { label: name })
+          : t('segments.refusal.SUBTASK_OVERLAP'),
+      );
+      return null;
     }
-    if (edge === 'start') setDraftStart(frame);
-    else setDraftEnd(frame);
     setError(null);
     return null;
   };
@@ -157,6 +181,8 @@ export const EditSubtaskDialog: React.FC<EditSubtaskDialogProps> = ({
       minFrame,
       maxFrame: resolvedMaxFrame,
       existingSubtasks,
+      originalStartFrame: startFrame,
+      originalEndFrame: endFrame,
     });
     if (!result.ok) {
       setError(describeValidationError(result));
@@ -192,6 +218,12 @@ export const EditSubtaskDialog: React.FC<EditSubtaskDialogProps> = ({
         className="sm:max-w-md"
         onKeyDown={stopPlaybackKeys}
         onKeyUp={stopPlaybackKeys}
+        onEscapeKeyDown={(event) => {
+          const active = document.activeElement;
+          if (active?.closest('[data-testid="lerobot-subtask-time-fields"]')) {
+            event.preventDefault();
+          }
+        }}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           portalContainer?.focus({ preventScroll: true });

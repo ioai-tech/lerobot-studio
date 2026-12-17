@@ -157,30 +157,27 @@ export function ViewerLayout({
       if (!retryEpisode()) clearError();
     });
 
-  const sidebarElement =
-    shouldShowSidebar && !isSidebarCollapsed ? (
-      <ResizableSidebar
-        key="sidebar"
-        orientation={stacked ? 'vertical' : 'horizontal'}
-        defaultWidth={256}
-        minWidth={200}
-        maxWidth={600}
-        handleLabel={t('sidebar.resizeHandle')}
-        className="min-w-0 overflow-hidden"
-        defaultStackedHeight={
-          scrollDock
-            ? Math.max(
-                SCROLL_STACKED_LIST_MIN_PX,
-                Math.round(layoutBox.height * STACKED_LIST_SHARE),
-              )
-            : undefined
-        }
-      >
-        {sidebarHeader}
-        {hostChrome ? <div className="shrink-0 border-b border-border/50">{hostChrome}</div> : null}
-        <div className="flex flex-1 min-h-0 flex-col overflow-hidden">{sidebar}</div>
-      </ResizableSidebar>
-    ) : null;
+  const sidebarElement = shouldShowSidebar ? (
+    <ResizableSidebar
+      key="sidebar"
+      orientation={stacked ? 'vertical' : 'horizontal'}
+      collapsed={isSidebarCollapsed}
+      defaultWidth={256}
+      minWidth={200}
+      maxWidth={600}
+      handleLabel={t('sidebar.resizeHandle')}
+      className="min-w-0 overflow-hidden"
+      defaultStackedHeight={
+        scrollDock
+          ? Math.max(SCROLL_STACKED_LIST_MIN_PX, Math.round(layoutBox.height * STACKED_LIST_SHARE))
+          : undefined
+      }
+    >
+      {sidebarHeader}
+      {hostChrome ? <div className="shrink-0 border-b border-border/50">{hostChrome}</div> : null}
+      <div className="flex flex-1 min-h-0 flex-col overflow-hidden">{sidebar}</div>
+    </ResizableSidebar>
+  ) : null;
 
   const mainElement = (
     <div
@@ -195,6 +192,7 @@ export function ViewerLayout({
           aria-expanded={!isSidebarCollapsed}
           title={isSidebarCollapsed ? t('sidebar.expand') : t('sidebar.collapse')}
           data-testid="lerobot-sidebar-toggle"
+          style={{ borderLeftWidth: 0 }}
           className="absolute top-1/2 left-0 z-30 flex h-8 w-4 -translate-y-1/2 items-center justify-center rounded-r-sm border border-border bg-background/95 text-muted-foreground shadow-xs transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {isSidebarCollapsed ? (

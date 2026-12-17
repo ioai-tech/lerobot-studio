@@ -292,26 +292,45 @@ describe('browser: sidebar subtasks, structure lock, fields, taskSuggestion, col
     await expect.poll(() => stateRef.current.doc().episodes[0].segments[0].subtasks.length).toBe(3);
     await expect.poll(() => document.querySelector('[role="dialog"]')).toBeNull();
 
-    // Edit subtask via pencil button: validate overlap error, then save valid time + label change
+    // Edit subtask via pencil button:
+    // 1. Escape in TimeField reverts both visible text and inTextRef cleanly
     const editButtons = host.querySelectorAll<HTMLButtonElement>(
       '[data-testid="lerobot-subtask-edit"]',
     );
     await userEvent.click(editButtons[1]!);
     await expect.element(page.getByRole('dialog')).toBeVisible();
-    const inInput = document.querySelector<HTMLInputElement>(
-      '[data-testid="lerobot-subtask-time-fields"] input',
-    )!;
+    const timeInputs = () =>
+      document.querySelectorAll<HTMLInputElement>(
+        '[data-testid="lerobot-subtask-time-fields"] input',
+      );
+    await userEvent.clear(timeInputs()[0]!);
+    await userEvent.type(timeInputs()[0]!, '0:01.00');
+    await press('{Escape}');
+    // After Escape, In is back to 0:02.00; Save succeeds without overlap error
+    await userEvent.click(page.getByRole('button', { name: 'Save', exact: true }));
+    await expect.poll(() => document.querySelector('[role="dialog"]')).toBeNull();
+    expect(stateRef.current.doc().episodes[0].segments[0].subtasks[1]).toEqual({
+      startFrame: 60,
+      endFrame: 119,
+      label: 'grasp',
+    });
+
+    // 2. Validate overlap error, then move In and rename -> saves in 1 update op
+    await userEvent.click(
+      host.querySelectorAll<HTMLButtonElement>('[data-testid="lerobot-subtask-edit"]')[1]!,
+    );
+    await expect.element(page.getByRole('dialog')).toBeVisible();
     // Set In to 0:01.00 which overlaps 'approach' (0..59 = 0:00.00-0:02.00)
-    await userEvent.clear(inInput);
-    await userEvent.type(inInput, '0:01.00');
+    await userEvent.clear(timeInputs()[0]!);
+    await userEvent.type(timeInputs()[0]!, '0:01.00');
     await userEvent.click(page.getByRole('button', { name: 'Save', exact: true }));
     await expect
       .poll(() => document.querySelector('[data-testid="lerobot-subtask-error"]')?.textContent)
       .toContain('approach');
 
     // Fix In to 0:02.50 (frame 75) and rename to 'lift' -> saves in 1 update op
-    await userEvent.clear(inInput);
-    await userEvent.type(inInput, '0:02.50');
+    await userEvent.clear(timeInputs()[0]!);
+    await userEvent.type(timeInputs()[0]!, '0:02.50');
     const editNameInput = document.querySelector<HTMLInputElement>(
       '[role="dialog"] input[aria-label="Name"]',
     )!;
@@ -331,7 +350,7 @@ describe('browser: sidebar subtasks, structure lock, fields, taskSuggestion, col
       .poll(() => stateRef.current.doc().episodes[0].segments[0].subtasks[1])
       .toEqual({ startFrame: 60, endFrame: 119, label: 'grasp' });
 
-    // Edit dialog Delete button deletes subtask
+    // Edit dialog Delete button deletes subtask 'place' (120..359)
     await userEvent.click(
       host.querySelectorAll<HTMLButtonElement>('[data-testid="lerobot-subtask-edit"]')[2]!,
     );
@@ -340,14 +359,36 @@ describe('browser: sidebar subtasks, structure lock, fields, taskSuggestion, col
     await expect.poll(() => stateRef.current.doc().episodes[0].segments[0].subtasks.length).toBe(2);
     await expect.poll(() => document.querySelector('[role="dialog"]')).toBeNull();
 
-    // Collapsible sidebar collapses to 0px (sidebar removed) and reopens on 1 click
+    // Simultaneous In+Out range move across neighbor ('approach' 0..59 moved to 150..209 past 'grasp' 60..119)
+    await userEvent.click(
+      host.querySelectorAll<HTMLButtonElement>('[data-testid="lerobot-subtask-edit"]')[0]!,
+    );
+    await expect.element(page.getByRole('dialog')).toBeVisible();
+    await userEvent.clear(timeInputs()[0]!);
+    await userEvent.type(timeInputs()[0]!, '0:05.00');
+    await userEvent.clear(timeInputs()[1]!);
+    await userEvent.type(timeInputs()[1]!, '0:07.00');
+    await userEvent.click(page.getByRole('button', { name: 'Save', exact: true }));
+    await expect.poll(() => document.querySelector('[role="dialog"]')).toBeNull();
+    expect(stateRef.current.doc().episodes[0].segments[0].subtasks).toEqual([
+      { startFrame: 60, endFrame: 119, label: 'grasp' },
+      { startFrame: 150, endFrame: 209, label: 'approach' },
+    ]);
+
+    // Collapsible sidebar collapses to 0px while staying mounted (preserving Details open state) and reopens
     const toggle = () =>
       host.querySelector<HTMLButtonElement>('[data-testid="lerobot-sidebar-toggle"]')!;
-    expect(host.querySelector('[data-testid="lerobot-resizable-sidebar"]')).not.toBeNull();
+    const sidebarEl = () =>
+      host.querySelector<HTMLElement>('[data-testid="lerobot-resizable-sidebar"]')!;
+    expect(sidebarEl().getAttribute('data-collapsed')).toBeNull();
     await userEvent.click(toggle());
-    expect(host.querySelector('[data-testid="lerobot-resizable-sidebar"]')).toBeNull();
+    expect(sidebarEl().getAttribute('data-collapsed')).toBe('true');
+    expect(sidebarEl().getAttribute('aria-hidden')).toBe('true');
+    expect(sidebarEl().style.width).toBe('0px');
     await userEvent.click(toggle());
-    expect(host.querySelector('[data-testid="lerobot-resizable-sidebar"]')).not.toBeNull();
+    expect(sidebarEl().getAttribute('data-collapsed')).toBeNull();
+    // Details disclosure stayed expanded across collapse/reopen!
+    expect(host.querySelector('[data-testid="lerobot-segment-details"]')).not.toBeNull();
 
     // Imperative seekRequest seeks in-place without remounting dock
     const dockBefore = host.querySelector('[data-testid="lerobot-panel-dock"]');

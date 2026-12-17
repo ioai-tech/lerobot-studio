@@ -53,7 +53,11 @@ type BarLayout = {
   showNoticePill: boolean;
 };
 
-function useBarLayout(ref: React.RefObject<HTMLElement | null>, hasReviewCta: boolean): BarLayout {
+function useBarLayout(
+  ref: React.RefObject<HTMLElement | null>,
+  hasReviewCta: boolean,
+  hasStructureActions: boolean,
+): BarLayout {
   const [layout, setLayout] = useState<BarLayout>({
     density: 'full',
     showConfirmAllInline: hasReviewCta,
@@ -65,11 +69,10 @@ function useBarLayout(ref: React.RefObject<HTMLElement | null>, hasReviewCta: bo
     const el = ref.current;
     if (!el) return;
     // Exact button + divider + Saved badge widths so nothing ever overflows or crushes.
-    // full buttons: 440px (+183px with Confirm all & Confirm = 623px) + 66px Saved -> 520 / 690.
-    // medium buttons: 350px (+95px with Confirm = 445px; +183px with both = 533px) + 66px Saved -> 420 / 520 (605 for both).
-    const fullMin = hasReviewCta ? 690 : 520;
-    const mediumMin = hasReviewCta ? 520 : 420;
-    const confirmAllMin = 605;
+    // Discount the 6 hidden structural buttons (~180px) when `structureReadOnly` is active.
+    const fullMin = hasStructureActions ? (hasReviewCta ? 690 : 520) : hasReviewCta ? 510 : 340;
+    const mediumMin = hasStructureActions ? (hasReviewCta ? 520 : 420) : hasReviewCta ? 380 : 280;
+    const confirmAllMin = hasStructureActions ? 605 : 450;
     const update = () => {
       const w = el.getBoundingClientRect().width;
       if (w <= 0) return;
@@ -100,7 +103,7 @@ function useBarLayout(ref: React.RefObject<HTMLElement | null>, hasReviewCta: bo
     const observer = new ResizeObserver(update);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [ref, hasReviewCta]);
+  }, [ref, hasReviewCta, hasStructureActions]);
   return layout;
 }
 
@@ -384,7 +387,11 @@ export const SegmentActionBar: React.FC = () => {
   const structureEditable = segments.canEditStructure && Boolean(segment) && !segment?.readOnly;
   const display = segment ? shownReviewDisplay(segment, segments.segmentReview) : null;
   const hasReviewCta = segments.canEdit && segments.segmentReview;
-  const { density, showConfirmAllInline, showNoticePill } = useBarLayout(barRef, hasReviewCta);
+  const { density, showConfirmAllInline, showNoticePill } = useBarLayout(
+    barRef,
+    hasReviewCta,
+    segments.canEditStructure,
+  );
 
   const startSubtask = () => {
     segments.setSubtaskStart(getFrameIndex());
