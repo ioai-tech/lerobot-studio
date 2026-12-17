@@ -82,7 +82,26 @@ function InteractiveHost({
   const onChange = useCallback(
     (change: AnnotationChange) => {
       stateRef.current.changes.push(change);
-      const res = applyViewerChange(valueRef.current, change, ctx);
+      // Simulate a multilingual host preserving other-locale labelHint when label is empty.
+      let hydrated: AnnotationChange = change;
+      if (change.op === 'update' && change.patch.subtasks) {
+        const existingSeg = valueRef.current.episodes[change.episodeIndex]?.segments.find(
+          (item) => item.id === change.id,
+        );
+        if (existingSeg) {
+          hydrated = {
+            ...change,
+            patch: {
+              ...change.patch,
+              subtasks: change.patch.subtasks.map((sub, idx) => {
+                const prevHint = existingSeg.subtasks[idx]?.labelHint;
+                return sub.label === '' && prevHint ? { ...sub, labelHint: prevHint } : sub;
+              }),
+            },
+          };
+        }
+      }
+      const res = applyViewerChange(valueRef.current, hydrated, ctx);
       if (res.ok) {
         valueRef.current = res.doc;
         setValue(res.doc);
@@ -211,15 +230,26 @@ describe('browser: sidebar subtasks, structure lock, fields, taskSuggestion, col
     // Redundant single full-length SegmentTrack is hidden when structureReadOnly is true
     expect(host.querySelector('[data-testid="lerobot-segment-track"]')).toBeNull();
 
-    // Structural action buttons are hidden in action bar & segment list
-    for (const action of ['new', 'split', 'merge', 'delete', 'setIn', 'setOut']) {
+    // Structural & no-op navigation buttons are hidden when sole segment is structureReadOnly
+    for (const action of [
+      'new',
+      'split',
+      'merge',
+      'delete',
+      'setIn',
+      'setOut',
+      'previous',
+      'next',
+    ]) {
       expect(host.querySelector(`[data-action="${action}"]`)).toBeNull();
     }
 
-    // Inspector renders static range (no In/Out inputs)
+    // Sole locked segment omits redundant segment wrapper row and duplicate Range row
+    expect(host.querySelector('[data-segment-id]')).toBeNull();
+    expect(host.querySelector('[data-testid="lerobot-segment-static-range"]')).toBeNull();
     expect(
-      host.querySelector('[data-testid="lerobot-segment-static-range"]')?.textContent,
-    ).toContain('0:00.00–0:12.00');
+      host.querySelectorAll('[data-testid="lerobot-segment-inspector"] input[aria-label="In"]'),
+    ).toHaveLength(0);
 
     // ShortcutSheet omits structural shortcuts (New, Split, Merge, Delete)
     await press('?');
@@ -275,11 +305,54 @@ describe('browser: sidebar subtasks, structure lock, fields, taskSuggestion, col
       )
       .toBe('true');
 
-    // Hover tooltip on SubtaskRangeTrack includes readable seconds
+    // Hover tooltip on SubtaskRangeTrack includes readable seconds, and no delete button covers right edge
     const trackItem = Array.from(
       host.querySelectorAll<HTMLElement>('[aria-label="Subtasks"] [role="listitem"]'),
     ).find((el) => el.title.startsWith('grasp'))!;
     expect(trackItem.title).toContain('0:02.0–0:04.0');
+    expect(trackItem.querySelector('[title="Delete"]')).toBeNull();
+
+    // Dragging the right-edge resize handle on SubtaskRangeTrack resizes endFrame unobstructed
+    const track = host.querySelector<HTMLElement>('[aria-label="Subtasks"]')!;
+    const trackBox = track.getBoundingClientRect();
+    const rightHandle = trackItem.querySelector<HTMLButtonElement>('[data-resize-edge="end"]')!;
+    expect(rightHandle).not.toBeNull();
+    const handleBox = rightHandle.getBoundingClientRect();
+    const targetX = trackBox.left + trackBox.width * 0.5;
+    rightHandle.dispatchEvent(
+      new PointerEvent('pointerdown', {
+        bubbles: true,
+        clientX: handleBox.left + handleBox.width / 2,
+        clientY: handleBox.top + handleBox.height / 2,
+        pointerId: 1,
+        buttons: 1,
+      }),
+    );
+    window.dispatchEvent(
+      new PointerEvent('pointermove', {
+        bubbles: true,
+        clientX: targetX,
+        clientY: handleBox.top + handleBox.height / 2,
+        pointerId: 1,
+        buttons: 1,
+      }),
+    );
+    window.dispatchEvent(
+      new PointerEvent('pointerup', {
+        bubbles: true,
+        clientX: targetX,
+        clientY: handleBox.top + handleBox.height / 2,
+        pointerId: 1,
+      }),
+    );
+    await expect
+      .poll(() => stateRef.current.doc().episodes[0].segments[0].subtasks[1]?.endFrame)
+      .toBeGreaterThan(150);
+    // Undo the right-edge drag so subsequent range assertions stay deterministic
+    await press('{Control>}z{/Control}');
+    await expect
+      .poll(() => stateRef.current.doc().episodes[0].segments[0].subtasks[1]?.endFrame)
+      .toBe(119);
 
     // Add subtask from sidebar '+' button -> smart default range 120..359
     await userEvent.click(host.querySelector('[data-testid="lerobot-subtask-add"]')!);
@@ -452,5 +525,61 @@ describe('browser: sidebar subtasks, structure lock, fields, taskSuggestion, col
     };
     root.render(<InteractiveHost initial={emptyInitial} stateRef={stateRef} />);
     await expect.poll(() => host.querySelector('[aria-label="Subtasks"]')).not.toBeNull();
+  }, 60_000);
+
+  it('allows time-only edits on labelHint-only subtasks in EditSubtaskDialog', async () => {
+    const initial: AnnotationDocument = {
+      episodes: {
+        0: {
+          segments: [
+            seg('s1', 0, TOTAL_FRAMES - 1, {
+              subtasks: [
+                {
+                  startFrame: 0,
+                  endFrame: 59,
+                  label: '',
+                  labelHint: 'Approach the object.',
+                },
+              ],
+            }),
+          ],
+        },
+      },
+    };
+
+    root.render(<InteractiveHost initial={initial} structureReadOnly stateRef={stateRef} />);
+    await waitReady();
+
+    await expect
+      .poll(() => host.querySelectorAll('[data-testid="lerobot-subtask-edit"]').length)
+      .toBe(1);
+    await userEvent.click(host.querySelector('[data-testid="lerobot-subtask-edit"]')!);
+    await expect.element(page.getByRole('dialog')).toBeVisible();
+
+    // Dialog subtitle shows clean time range without raw frame numbers
+    const descText = document.querySelector('[role="dialog"] p')?.textContent ?? '';
+    expect(descText).toBe('0:00.0–0:02.0');
+
+    // Leave label empty (placeholder shows labelHint), change Out time, and Save
+    const timeInputs = document.querySelectorAll<HTMLInputElement>(
+      '[data-testid="lerobot-subtask-time-fields"] input',
+    );
+    await userEvent.clear(timeInputs[1]!);
+    await userEvent.type(timeInputs[1]!, '0:03.00');
+    await userEvent.click(page.getByRole('button', { name: 'Save', exact: true }));
+    await expect.poll(() => document.querySelector('[role="dialog"]')).toBeNull();
+    // Emitted change strips labelHint while preserving empty label + updated endFrame
+    expect(stateRef.current.changes[0]).toEqual({
+      op: 'update',
+      episodeIndex: 0,
+      id: 's1',
+      patch: { subtasks: [{ startFrame: 0, endFrame: 89, label: '' }] },
+    });
+    expect(stateRef.current.doc().episodes[0].segments[0].subtasks[0]).toEqual({
+      startFrame: 0,
+      endFrame: 89,
+      label: '',
+      labelHint: 'Approach the object.',
+    });
   }, 60_000);
 });

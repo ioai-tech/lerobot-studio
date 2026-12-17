@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ArrowLeftToLine,
@@ -550,6 +550,16 @@ export const SegmentActionBar: React.FC = () => {
   const showEditGroup =
     segments.canEditStructure ||
     (segments.canEdit && segments.canEditSubtasks && showSubtaskInline);
+  const totalSegments = useMemo(
+    () =>
+      Object.values(segments.doc.episodes).reduce(
+        (sum, episode) => sum + (episode?.segments.length ?? 0),
+        0,
+      ),
+    [segments.doc.episodes],
+  );
+  const showSegmentNav = !(segments.structureReadOnly && totalSegments <= 1);
+  const showNavGroup = showSegmentNav || showLoopInline;
 
   return (
     <div
@@ -637,32 +647,40 @@ export const SegmentActionBar: React.FC = () => {
         </div>
       ) : null}
 
-      {showEditGroup ? <span className="mx-1 h-4 w-px shrink-0 bg-border/80" aria-hidden /> : null}
+      {showEditGroup && showNavGroup ? (
+        <span className="mx-1 h-4 w-px shrink-0 bg-border/80" aria-hidden />
+      ) : null}
 
       {/* Navigation & Loop group */}
-      <div className="flex shrink-0 items-center gap-0.5">
-        <QuickActionButton
-          shortcut="previous"
-          label={t('segments.actions.previous')}
-          icon={<SkipBack className="size-3.5" />}
-          onClick={() => segments.selectRelative(-1)}
-        />
-        <QuickActionButton
-          shortcut="next"
-          label={t('segments.actions.next')}
-          icon={<SkipForward className="size-3.5" />}
-          onClick={() => segments.selectRelative(1)}
-        />
-        {showLoopInline ? (
-          <QuickActionButton
-            shortcut="loop"
-            label={t('segments.actions.loop')}
-            icon={<Repeat className="size-3.5" />}
-            onClick={segments.toggleLoop}
-            pressed={segments.loop}
-          />
-        ) : null}
-      </div>
+      {showNavGroup ? (
+        <div className="flex shrink-0 items-center gap-0.5">
+          {showSegmentNav ? (
+            <>
+              <QuickActionButton
+                shortcut="previous"
+                label={t('segments.actions.previous')}
+                icon={<SkipBack className="size-3.5" />}
+                onClick={() => segments.selectRelative(-1)}
+              />
+              <QuickActionButton
+                shortcut="next"
+                label={t('segments.actions.next')}
+                icon={<SkipForward className="size-3.5" />}
+                onClick={() => segments.selectRelative(1)}
+              />
+            </>
+          ) : null}
+          {showLoopInline ? (
+            <QuickActionButton
+              shortcut="loop"
+              label={t('segments.actions.loop')}
+              icon={<Repeat className="size-3.5" />}
+              onClick={segments.toggleLoop}
+              pressed={segments.loop}
+            />
+          ) : null}
+        </div>
+      ) : null}
 
       {/* History, Overflow & Shortcuts */}
       <span className="mx-1 h-4 w-px shrink-0 bg-border/80" aria-hidden />

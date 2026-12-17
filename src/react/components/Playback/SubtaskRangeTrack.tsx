@@ -1,6 +1,5 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Trash2 } from 'lucide-react';
 import type { SubtaskSegment } from '@/core';
 import type { PendingSubtaskRange } from '../../contexts/useSubtaskAnnotation';
 import {
@@ -54,7 +53,6 @@ export interface SubtaskRangeTrackProps {
   onJump: (frameIndex: number) => void;
   onCommit: (segments: SubtaskSegment[]) => void;
   onFillGap?: (startFrame: number, endFrame: number, clickFrame?: number) => void;
-  onDelete?: (index: number) => void;
   onRename?: (index: number) => void;
 }
 
@@ -71,7 +69,6 @@ export const SubtaskRangeTrack: React.FC<SubtaskRangeTrackProps> = ({
   onJump,
   onCommit,
   onFillGap,
-  onDelete,
   onRename,
 }) => {
   const { t } = useTranslation();
@@ -222,24 +219,12 @@ export const SubtaskRangeTrack: React.FC<SubtaskRangeTrackProps> = ({
                 {shown}
               </span>
             ) : null}
-            {editable && isSegment && onDelete ? (
-              <button
-                type="button"
-                title={t('common.delete', 'Delete')}
-                className="absolute top-0.5 right-0.5 z-20 flex h-3 w-3 items-center justify-center rounded-sm bg-black/45 text-white opacity-0 transition-opacity group-hover:opacity-100"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onDelete(item.index);
-                }}
-              >
-                <Trash2 className="h-2.5 w-2.5" />
-              </button>
-            ) : null}
             {editable && isSegment ? (
               <>
                 <button
                   type="button"
                   aria-label={t('subtask.resizeBoundary', 'Move boundary')}
+                  data-resize-edge="start"
                   className="absolute top-0 left-0 z-10 h-full w-1.5 cursor-ew-resize rounded-sm bg-background/90 shadow-sm ring-1 ring-border"
                   onPointerDown={(event) => startDrag(event, item.index, 'start')}
                   onClick={(event) => event.stopPropagation()}
@@ -247,6 +232,7 @@ export const SubtaskRangeTrack: React.FC<SubtaskRangeTrackProps> = ({
                 <button
                   type="button"
                   aria-label={t('subtask.resizeBoundary', 'Move boundary')}
+                  data-resize-edge="end"
                   className="absolute top-0 right-0 z-10 h-full w-1.5 cursor-ew-resize rounded-sm bg-background/90 shadow-sm ring-1 ring-border"
                   onPointerDown={(event) => startDrag(event, item.index, 'end')}
                   onClick={(event) => event.stopPropagation()}

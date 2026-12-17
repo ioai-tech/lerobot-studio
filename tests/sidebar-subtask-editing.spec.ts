@@ -415,6 +415,34 @@ describe('validateSubtaskDraft (EditSubtaskDialog validation)', () => {
       }),
     ).toEqual({ ok: true, label: 'renamed', startFrame: 1, endFrame: 1 });
   });
+
+  it('allows time-only edits with empty label when labelHint is present (cross-locale)', () => {
+    expect(
+      validateSubtaskDraft({
+        label: '',
+        labelHint: 'Approach the hot dog on the grill.',
+        inText: '0:00.00',
+        outText: '0:02.00',
+        fps: 30,
+        minFrame: 0,
+        maxFrame: 119,
+        existingSubtasks: [],
+      }),
+    ).toEqual({ ok: true, label: '', startFrame: 0, endFrame: 59 });
+
+    expect(
+      validateSubtaskDraft({
+        label: '',
+        labelHint: '   ',
+        inText: '0:00.00',
+        outText: '0:02.00',
+        fps: 30,
+        minFrame: 0,
+        maxFrame: 119,
+        existingSubtasks: [],
+      }),
+    ).toEqual({ ok: false, field: 'label', code: 'LABEL_REQUIRED' });
+  });
 });
 
 describe('resolveSeekRequestFrame', () => {

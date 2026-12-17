@@ -49,17 +49,19 @@ const FILTER_KEYS: Record<SegmentFilter, string> = {
   issues: 'segments.filter.issues',
 };
 
-/** Compact scrollable subtask list nested directly under the selected segment row. */
+/** Compact scrollable subtask list nested directly under the selected segment row (or standalone when sole locked segment). */
 function SegmentSubtaskList({
   segment,
   episodeIndex,
   fps,
   canEdit,
+  standalone = false,
 }: {
   segment: Segment;
   episodeIndex: number;
   fps: number;
   canEdit: boolean;
+  standalone?: boolean;
 }) {
   const { t } = useTranslation();
   const { getFrameIndex, subscribeFrameIndex } = useLeRobotData();
@@ -132,13 +134,31 @@ function SegmentSubtaskList({
 
   return (
     <div
-      className="border-t border-border/30 pl-3 pr-2 py-1.5"
+      className={cn(
+        standalone
+          ? 'flex min-h-0 flex-1 flex-col px-2.5 py-2'
+          : 'border-t border-border/30 pl-3 pr-2 py-1.5',
+      )}
       data-testid="lerobot-segment-subtasks-section"
     >
-      <div className="flex items-center justify-between gap-1.5 pb-1">
-        <span className="flex min-w-0 items-center gap-1 text-[10px] font-medium text-muted-foreground">
+      <div
+        className={cn(
+          'flex shrink-0 items-center justify-between gap-1.5',
+          standalone ? 'pb-1.5' : 'pb-1',
+        )}
+      >
+        <span
+          className={cn(
+            'flex min-w-0 items-center gap-1',
+            standalone
+              ? 'text-xs font-semibold tracking-tight text-foreground'
+              : 'text-[10px] font-medium text-muted-foreground',
+          )}
+        >
           <span className="truncate">{t('segments.subtasks.title')}</span>
-          <span className="font-mono tabular-nums">({sorted.length})</span>
+          <span className="font-mono text-[10px] font-medium tabular-nums text-muted-foreground">
+            ({sorted.length})
+          </span>
         </span>
         {canEdit ? (
           <Button
@@ -159,7 +179,7 @@ function SegmentSubtaskList({
         <p className="py-1 text-[11px] text-muted-foreground">{t('segments.subtasks.empty')}</p>
       ) : (
         <ul
-          className="max-h-44 space-y-0.5 overflow-y-auto"
+          className={cn('space-y-0.5 overflow-y-auto', standalone ? 'min-h-0 flex-1' : 'max-h-44')}
           aria-label={t('segments.subtasks.listLabel')}
           data-testid="lerobot-segment-subtasks"
         >
@@ -328,6 +348,11 @@ export const SegmentList: React.FC<{ episodeIndex: number; showTitle?: boolean }
   }, [selectedSegmentId]);
 
   const newKeys = shortcutKeys('new');
+  const soleLockedSegment =
+    segments.structureReadOnly && all.length === 1 && visible.length === 1
+      ? visible[0].segment
+      : null;
+  const showHeaderBox = soleLockedSegment ? segments.segmentReview || offered.length > 1 : true;
 
   return (
     <section
@@ -335,76 +360,86 @@ export const SegmentList: React.FC<{ episodeIndex: number; showTitle?: boolean }
       aria-label={t('segments.title')}
       data-testid="lerobot-segment-list"
     >
-      <div className="shrink-0 space-y-1.5 px-3 py-2">
-        {showTitle ? (
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-1.5">
-              <h3 className="truncate text-xs font-semibold tracking-tight text-foreground">
-                {t('segments.title')}
-              </h3>
-              {all.length > 0 ? (
-                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-muted px-1.5 font-mono text-[10px] font-medium tabular-nums text-muted-foreground">
-                  {all.length}
-                </span>
+      {showHeaderBox ? (
+        <div className="shrink-0 space-y-1.5 px-3 py-2">
+          {showTitle && !soleLockedSegment ? (
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <h3 className="truncate text-xs font-semibold tracking-tight text-foreground">
+                  {t('segments.title')}
+                </h3>
+                {all.length > 0 ? (
+                  <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-muted px-1.5 font-mono text-[10px] font-medium tabular-nums text-muted-foreground">
+                    {all.length}
+                  </span>
+                ) : null}
+              </div>
+              {segments.canEditStructure ? (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="ghost"
+                        className="h-6 w-6 shrink-0 px-0 has-[>svg]:px-0 text-muted-foreground hover:text-foreground"
+                        onClick={segments.createAtPlayhead}
+                        aria-label={t('segments.actions.new')}
+                        aria-keyshortcuts={ariaKeyShortcuts(newKeys)}
+                      />
+                    }
+                  >
+                    <Plus className="size-3.5" />
+                  </TooltipTrigger>
+                  <TooltipContent side="right" className="flex items-center">
+                    <span>{t('segments.actions.new')}</span>
+                    <kbd className="ml-2 inline-flex h-4 min-w-4 items-center justify-center rounded border border-border/50 bg-background/15 px-1 font-mono text-[10px] leading-none">
+                      {newKeys}
+                    </kbd>
+                  </TooltipContent>
+                </Tooltip>
               ) : null}
             </div>
-            {segments.canEditStructure ? (
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant="ghost"
-                      className="h-6 w-6 shrink-0 px-0 has-[>svg]:px-0 text-muted-foreground hover:text-foreground"
-                      onClick={segments.createAtPlayhead}
-                      aria-label={t('segments.actions.new')}
-                      aria-keyshortcuts={ariaKeyShortcuts(newKeys)}
-                    />
-                  }
+          ) : null}
+          <SegmentProgress />
+          {all.length > 0 && offered.length > 1 ? (
+            <div
+              role="radiogroup"
+              aria-label={t('segments.filter.label')}
+              className="flex flex-wrap gap-1"
+              onKeyDown={onRadioGroupKeyDown}
+            >
+              {offered.map((option, index) => (
+                <button
+                  key={option}
+                  type="button"
+                  role="radio"
+                  aria-checked={filter === option}
+                  tabIndex={radioTabIndex(filter === option, index, true)}
+                  className={cn(
+                    'h-6 rounded-md border px-2 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+                    filter === option
+                      ? 'border-primary/60 bg-primary/10 text-foreground'
+                      : 'border-transparent text-muted-foreground hover:bg-accent hover:text-foreground',
+                  )}
+                  onClick={() => segments.setFilter(option)}
                 >
-                  <Plus className="size-3.5" />
-                </TooltipTrigger>
-                <TooltipContent side="right" className="flex items-center">
-                  <span>{t('segments.actions.new')}</span>
-                  <kbd className="ml-2 inline-flex h-4 min-w-4 items-center justify-center rounded border border-border/50 bg-background/15 px-1 font-mono text-[10px] leading-none">
-                    {newKeys}
-                  </kbd>
-                </TooltipContent>
-              </Tooltip>
-            ) : null}
-          </div>
-        ) : null}
-        <SegmentProgress />
-        {all.length > 0 && offered.length > 1 ? (
-          <div
-            role="radiogroup"
-            aria-label={t('segments.filter.label')}
-            className="flex flex-wrap gap-1"
-            onKeyDown={onRadioGroupKeyDown}
-          >
-            {offered.map((option, index) => (
-              <button
-                key={option}
-                type="button"
-                role="radio"
-                aria-checked={filter === option}
-                tabIndex={radioTabIndex(filter === option, index, true)}
-                className={cn(
-                  'h-6 rounded-md border px-2 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
-                  filter === option
-                    ? 'border-primary/60 bg-primary/10 text-foreground'
-                    : 'border-transparent text-muted-foreground hover:bg-accent hover:text-foreground',
-                )}
-                onClick={() => segments.setFilter(option)}
-              >
-                {t(FILTER_KEYS[option])} {counts[option]}
-              </button>
-            ))}
-          </div>
-        ) : null}
-      </div>
-      {all.length === 0 ? (
+                  {t(FILTER_KEYS[option])} {counts[option]}
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      {soleLockedSegment ? (
+        <SegmentSubtaskList
+          segment={soleLockedSegment}
+          episodeIndex={episodeIndex}
+          fps={fps}
+          canEdit={segments.canEditSubtasks && !soleLockedSegment.readOnly}
+          standalone
+        />
+      ) : all.length === 0 ? (
         <p className="px-3 pb-3 text-xs leading-relaxed text-muted-foreground">
           {segments.canEditStructure ? t('segments.empty') : t('segments.emptyReadOnly')}
         </p>

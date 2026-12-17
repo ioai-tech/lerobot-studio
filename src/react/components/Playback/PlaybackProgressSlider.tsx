@@ -47,7 +47,6 @@ export interface PlaybackProgressSliderProps {
   hideHeader?: boolean;
   onReplaceSegments?: (segments: SubtaskSegment[]) => void;
   onFillGap?: (startFrame: number, endFrame: number, clickFrame?: number) => void;
-  onDeleteSegment?: (index: number) => void;
   onRenameSegment?: (index: number) => void;
 }
 
@@ -74,7 +73,6 @@ const PlaybackProgressSliderComponent: React.FC<PlaybackProgressSliderProps> = (
   hideHeader = false,
   onReplaceSegments,
   onFillGap,
-  onDeleteSegment,
   onRenameSegment,
 }) => {
   const { t } = useTranslation();
@@ -396,7 +394,6 @@ const PlaybackProgressSliderComponent: React.FC<PlaybackProgressSliderProps> = (
             pendingRange={pendingRange}
             onCommit={(next) => onReplaceSegments?.(next)}
             onFillGap={editRanges ? onFillGap : undefined}
-            onDelete={editRanges ? onDeleteSegment : undefined}
             onRename={editRanges ? onRenameSegment : undefined}
           />
         ) : null}

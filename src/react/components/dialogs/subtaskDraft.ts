@@ -8,6 +8,8 @@ import {
 
 export interface SubtaskDraftValidationInput {
   label: string;
+  /** Host display hint for an empty label (e.g. other-locale text); permits time-only edits without re-typing. */
+  labelHint?: string;
   inText: string;
   outText: string;
   fps: number;
@@ -62,7 +64,8 @@ export function validateSubtaskDraft(
   input: SubtaskDraftValidationInput,
 ): SubtaskDraftValidationResult {
   const label = input.label.trim();
-  if (!label) {
+  const hasHint = Boolean(input.labelHint?.trim());
+  if (!label && !hasHint) {
     return { ok: false, field: 'label', code: 'LABEL_REQUIRED' };
   }
   const { startFrame, endFrame } = resolveSubtaskDraftFrames(input);

@@ -545,7 +545,6 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({ hasSidebar = true }) =
           onReplaceSegments={(next) => {
             replaceEpisodeSegments(next);
           }}
-          onDeleteSegment={removeSegment}
           onFillGap={
             annotationEnabled
               ? (startFrame, endFrame, clickFrame) => {

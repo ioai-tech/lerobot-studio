@@ -167,9 +167,11 @@ function FieldControl({
                 aria-checked={active}
                 tabIndex={radioTabIndex(active, index, anyChecked)}
                 aria-keyshortcuts={option.key}
+                title={option.key && editable ? `${option.label} (${option.key})` : option.label}
                 disabled={!editable}
                 className={cn(
-                  'inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-default',
+                  'inline-flex items-center gap-1 rounded-md border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-default',
+                  stacked ? 'h-6 px-2 text-[11px]' : 'h-7 px-2 text-xs',
                   active
                     ? 'border-primary bg-primary/15 font-semibold text-foreground'
                     : 'border-input bg-background font-medium text-foreground hover:bg-accent disabled:hover:bg-background',
@@ -177,7 +179,7 @@ function FieldControl({
                 onClick={() => onChange(active ? null : option.value)}
               >
                 <span>{option.label}</span>
-                {option.key && editable ? (
+                {!stacked && option.key && editable ? (
                   <kbd
                     className={cn(
                       'inline-flex h-4 min-w-4 items-center justify-center rounded px-1 font-mono text-[10px] leading-none',
@@ -335,6 +337,7 @@ export const SegmentInspector: React.FC<SegmentInspectorProps> = ({ layout = 'si
   const taskSuggestion = segment ? segmentTaskSuggestion(segment) : null;
   const editable = segments.canEdit && !segment?.readOnly;
   const structureEditable = editable && segments.canEditStructure;
+  const hideDuplicateRange = segments.structureReadOnly && segments.episodeSegments.length === 1;
   const primaryFields = useMemo(
     () => segments.fields.filter((field) => field.section !== 'details'),
     [segments.fields],
@@ -520,7 +523,7 @@ export const SegmentInspector: React.FC<SegmentInspectorProps> = ({ layout = 'si
                         onCommit={(text) => commitTime('end', text)}
                       />
                     </div>
-                  ) : (
+                  ) : hideDuplicateRange ? null : (
                     <div
                       className="flex min-w-0 items-baseline justify-between gap-2 text-xs"
                       data-testid="lerobot-segment-static-range"
@@ -554,40 +557,41 @@ export const SegmentInspector: React.FC<SegmentInspectorProps> = ({ layout = 'si
                     />
                     {taskSuggestion ? (
                       <div
-                        className="flex min-w-0 items-start justify-between gap-2 rounded-md border border-border/60 bg-muted/40 px-2 py-1.5 text-xs"
+                        className="flex min-w-0 flex-col gap-1.5 rounded-md border border-border/60 bg-muted/40 px-2 py-1.5 text-xs"
                         data-testid="lerobot-task-suggestion"
                       >
-                        <div className="flex min-w-0 flex-1 items-start gap-1.5">
-                          <Sparkles
-                            className="mt-0.5 h-3 w-3 shrink-0 text-muted-foreground"
-                            aria-hidden
-                          />
-                          <div className="min-w-0 flex-1 space-y-0.5">
-                            <p
-                              className="text-[11px] leading-snug text-foreground"
-                              title={taskSuggestion.text}
-                            >
-                              {taskSuggestion.text}
-                            </p>
-                            {taskSuggestion.badge ? (
-                              <span className="inline-flex rounded bg-muted px-1 py-0.5 font-mono text-[10px] font-medium leading-none text-muted-foreground">
-                                {taskSuggestion.badge}
-                              </span>
-                            ) : null}
-                          </div>
-                        </div>
-                        <Button
-                          type="button"
-                          size="xs"
-                          variant="secondary"
-                          className="h-6 shrink-0 px-2 text-[11px]"
-                          onClick={() =>
-                            segments.updateSegment(segment.id, { task: taskSuggestion.text })
-                          }
-                          data-testid="lerobot-task-suggestion-apply"
+                        <p
+                          className="text-[11px] leading-snug text-foreground"
+                          title={taskSuggestion.text}
+                          style={{
+                            display: '-webkit-box',
+                            WebkitLineClamp: 2,
+                            WebkitBoxOrient: 'vertical',
+                            overflow: 'hidden',
+                          }}
                         >
-                          {taskSuggestion.actionLabel ?? t('segments.inspector.applySuggestion')}
-                        </Button>
+                          {taskSuggestion.text}
+                        </p>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex min-w-0 items-center gap-1 text-[10px] font-medium text-muted-foreground">
+                            <Sparkles className="h-3 w-3 shrink-0" aria-hidden />
+                            {taskSuggestion.badge ? (
+                              <span className="font-mono tabular-nums">{taskSuggestion.badge}</span>
+                            ) : null}
+                          </span>
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="secondary"
+                            className="h-5 shrink-0 px-2 text-[11px]"
+                            onClick={() =>
+                              segments.updateSegment(segment.id, { task: taskSuggestion.text })
+                            }
+                            data-testid="lerobot-task-suggestion-apply"
+                          >
+                            {taskSuggestion.actionLabel ?? t('segments.inspector.applySuggestion')}
+                          </Button>
+                        </div>
                       </div>
                     ) : null}
                   </div>

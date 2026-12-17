@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Trash2 } from 'lucide-react';
 import {
+  formatSubtaskFrameRange,
   frameToInTime,
   frameToOutTime,
   inTimeToFrame,
@@ -175,6 +176,7 @@ export const EditSubtaskDialog: React.FC<EditSubtaskDialogProps> = ({
   const handleSave = () => {
     const result = validateSubtaskDraft({
       label,
+      labelHint,
       inText: inTextRef.current,
       outText: outTextRef.current,
       fps: rate,
@@ -231,13 +233,8 @@ export const EditSubtaskDialog: React.FC<EditSubtaskDialogProps> = ({
       >
         <DialogHeader>
           <DialogTitle>{t('subtask.dialogTitle', 'Subtask')}</DialogTitle>
-          <DialogDescription>
-            {t('subtask.dialogRange', '{{start}}–{{end}} · {{startTime}}–{{endTime}} s', {
-              start: draftStart,
-              end: draftEnd,
-              startTime: (draftStart / rate).toFixed(1),
-              endTime: ((draftEnd + 1) / rate).toFixed(1),
-            })}
+          <DialogDescription className="font-mono tabular-nums">
+            {formatSubtaskFrameRange(draftStart, draftEnd, rate)}
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3 py-2">

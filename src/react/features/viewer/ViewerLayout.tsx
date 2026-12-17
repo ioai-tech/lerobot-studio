@@ -193,7 +193,10 @@ export function ViewerLayout({
           title={isSidebarCollapsed ? t('sidebar.expand') : t('sidebar.collapse')}
           data-testid="lerobot-sidebar-toggle"
           style={{ borderLeftWidth: 0 }}
-          className="absolute top-1/2 left-0 z-30 flex h-8 w-4 -translate-y-1/2 items-center justify-center rounded-r-sm border border-border bg-background/95 text-muted-foreground shadow-xs transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className={cn(
+            'absolute top-1/2 left-0 z-30 flex h-7 w-4 -translate-y-1/2 items-center justify-center rounded-r-sm border border-border text-muted-foreground shadow-xs transition-opacity hover:bg-background hover:text-foreground hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            isSidebarCollapsed ? 'bg-background/95 opacity-90' : 'bg-background/60 opacity-40',
+          )}
         >
           {isSidebarCollapsed ? (
             <ChevronRight className="h-3 w-3" aria-hidden />
