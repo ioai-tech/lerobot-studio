@@ -407,7 +407,9 @@ export function resizeOuterSubtaskEdge(
 
 /**
  * Resize one clip edge. Shrinking leaves a gap; growing fills a gap or steals
- * from a flush neighbor (neighbor keeps at least one frame).
+ * from a flush neighbor (neighbor keeps at least one frame). When `bounds` is
+ * given (e.g. the owning segment's `[startFrame, endFrame]`), the resized edge
+ * stays strictly within `bounds` and never steals from a neighbor outside them.
  */
 export function resizeSubtaskClipEdge(
   segments: readonly SubtaskSegment[],
@@ -415,6 +417,7 @@ export function resizeSubtaskClipEdge(
   edge: 'start' | 'end',
   frame: number,
   episodeLength: number,
+  bounds?: { minFrame: number; maxFrame: number },
 ): SubtaskSegment[] {
   const sorted = sortSubtaskSegments(segmentsInsideEpisode(segments, episodeLength));
   if (!Number.isSafeInteger(index) || index < 0 || index >= sorted.length) {
@@ -422,14 +425,19 @@ export function resizeSubtaskClipEdge(
   }
   const current = sorted[index];
   const next = sorted.map((segment) => ({ ...segment }));
+  const minBound = bounds ? Math.max(0, Math.min(episodeLength - 1, bounds.minFrame)) : 0;
+  const maxBound = bounds
+    ? Math.max(minBound, Math.min(episodeLength - 1, bounds.maxFrame))
+    : episodeLength - 1;
 
   if (edge === 'end') {
     const neighbor = next[index + 1];
+    const neighborInBounds = neighbor && neighbor.startFrame <= maxBound;
     const minEnd = current.startFrame;
-    const maxEnd = neighbor ? neighbor.endFrame : episodeLength - 1;
+    const maxEnd = neighborInBounds ? Math.min(maxBound, neighbor.endFrame) : maxBound;
     const endFrame = clampFrame(Math.max(minEnd, Math.min(maxEnd, frame)), episodeLength);
     next[index] = { ...current, endFrame };
-    if (neighbor && endFrame >= neighbor.startFrame) {
+    if (neighborInBounds && endFrame >= neighbor.startFrame) {
       next[index + 1] = {
         ...neighbor,
         startFrame: Math.min(endFrame + 1, neighbor.endFrame),
@@ -437,11 +445,12 @@ export function resizeSubtaskClipEdge(
     }
   } else {
     const neighbor = next[index - 1];
+    const neighborInBounds = neighbor && neighbor.endFrame >= minBound;
     const maxStart = current.endFrame;
-    const minStart = neighbor ? neighbor.startFrame : 0;
+    const minStart = neighborInBounds ? Math.max(minBound, neighbor.startFrame) : minBound;
     const startFrame = clampFrame(Math.max(minStart, Math.min(maxStart, frame)), episodeLength);
     next[index] = { ...current, startFrame };
-    if (neighbor && startFrame <= neighbor.endFrame) {
+    if (neighborInBounds && startFrame <= neighbor.endFrame) {
       next[index - 1] = {
         ...neighbor,
         endFrame: Math.max(neighbor.startFrame, startFrame - 1),

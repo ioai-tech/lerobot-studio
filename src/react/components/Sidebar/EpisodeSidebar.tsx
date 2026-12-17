@@ -318,8 +318,14 @@ export const EpisodeSidebar: React.FC = () => {
               : undefined
           }
           expansionHeight={(episode) => {
-            const count = (segments.doc.episodes[episode.episode_index]?.segments ?? []).length;
-            return count === 0 ? 72 : 96 + Math.min(count, 6) * 56;
+            const episodeSegs = segments.doc.episodes[episode.episode_index]?.segments ?? [];
+            const count = episodeSegs.length;
+            if (count === 0) return 72;
+            const selectedSeg = episodeSegs.find((item) => item.id === segments.selectedSegmentId);
+            const subtaskExtra = selectedSeg
+              ? 28 + Math.min(selectedSeg.subtasks.length, 4) * 34
+              : 0;
+            return 96 + Math.min(count, 6) * 56 + subtaskExtra;
           }}
         />
       </div>

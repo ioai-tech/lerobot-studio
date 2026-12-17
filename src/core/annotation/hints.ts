@@ -1,4 +1,10 @@
-import type { Segment, SegmentPatch, SegmentSubtask, ViewerChange } from './types';
+import type {
+  Segment,
+  SegmentPatch,
+  SegmentSubtask,
+  SegmentTaskSuggestion,
+  ViewerChange,
+} from './types';
 
 /** A hint is shown only as non-empty text. */
 function hintText(hint: unknown): string | null {
@@ -8,6 +14,18 @@ function hintText(hint: unknown): string | null {
 /** The host's display hint for a segment without a task, or `null`. */
 export function segmentTaskHint(segment: Pick<Segment, 'task' | 'taskHint'>): string | null {
   return segment.task == null || segment.task === '' ? hintText(segment.taskHint) : null;
+}
+
+/** The host's task suggestion when non-empty and different from the current task, else `null`. */
+export function segmentTaskSuggestion(
+  segment: Pick<Segment, 'task' | 'taskSuggestion'>,
+): SegmentTaskSuggestion | null {
+  const suggestion = segment.taskSuggestion;
+  if (!suggestion || typeof suggestion.text !== 'string') return null;
+  const trimmed = suggestion.text.trim();
+  if (!trimmed) return null;
+  if ((segment.task?.trim() ?? '') === trimmed) return null;
+  return suggestion;
 }
 
 /** The host's display hint for a subtask without a label, or `null`. */
@@ -27,7 +45,7 @@ function subtasksWithoutHints(subtasks: readonly SegmentSubtask[]): SegmentSubta
 }
 
 function segmentWithoutHints(segment: Segment): Segment {
-  const { taskHint: _taskHint, ...rest } = segment;
+  const { taskHint: _taskHint, taskSuggestion: _taskSuggestion, ...rest } = segment;
   return Array.isArray(rest.subtasks)
     ? { ...rest, subtasks: subtasksWithoutHints(rest.subtasks) }
     : rest;

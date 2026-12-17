@@ -148,6 +148,9 @@ export interface LeRobotUiContextType {
   setHealthDialogOpen: (open: boolean) => void;
   subtaskDialogOpen: boolean;
   setSubtaskDialogOpen: (open: boolean) => void;
+  /** Index into `currentSegments` currently being edited in the subtask dialog, or `null` when adding. */
+  editingSubtaskIndex: number | null;
+  setEditingSubtaskIndex: (index: number | null) => void;
   /** Episode/subtask mutation chrome. Off by default; pause-to-label is gated on this. */
   episodeEditMode: boolean;
   setEpisodeEditMode: (open: boolean) => void;

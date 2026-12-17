@@ -214,16 +214,17 @@ export function useSegmentAnnotation({
     setConfig(next);
   }, []);
 
+  const readOnly = Boolean(config.readOnly);
+  const structureReadOnly = Boolean(annotation?.structureReadOnly);
   const lengths = useMemo(
     () => new Map(episodes.map((episode) => [episode.episode_index, episode.length])),
     [episodes],
   );
   const ctx = useMemo<AnnotationContext>(
-    () => ({ episodeLength: (index) => lengths.get(index), fields }),
-    [fields, lengths],
+    () => ({ episodeLength: (index) => lengths.get(index), fields, structureReadOnly }),
+    [fields, lengths, structureReadOnly],
   );
 
-  const readOnly = Boolean(config.readOnly);
   /** The segment review UI and keys (`segmentReview`); off, nothing confirms. */
   const segmentReview = config.segmentReview !== false;
   /** Confirm is an undo step whose undo sends `unconfirm` (the host passes `onUnconfirm`). */
@@ -239,6 +240,8 @@ export function useSegmentAnnotation({
       : supported && episodeEditMode;
   /** Segment edit chrome and keys. `readOnly` always wins; a narrow viewer only plays and lists. */
   const canEdit = editable && !narrow;
+  /** Segment structural mutations (new, split, merge, delete, boundary edits). */
+  const canEditStructure = canEdit && !structureReadOnly;
   /** True when editing is configured but the viewer is too narrow to show it. */
   const editNeedsWiderWindow = editable && narrow;
   /** Subtask edits additionally need a dataset that can store them when uncontrolled. */
@@ -501,10 +504,13 @@ export function useSegmentAnnotation({
     return true;
   }, [canEdit, createId, dispatch, setHistoryNow, showNotice]);
 
+  const explicitDeselectRef = useRef(false);
+
   const reset = useCallback(() => {
     setLocalDoc(EMPTY_ANNOTATION_DOCUMENT);
     setPending([]);
     setHistoryNow(EMPTY_ANNOTATION_HISTORY);
+    explicitDeselectRef.current = false;
     setSelectedSegmentId(null);
     publishNotice(null);
     setSubtaskStart(null);
@@ -528,6 +534,7 @@ export function useSegmentAnnotation({
 
   // Choosing another dataset episode drops a selection that belongs elsewhere.
   useEffect(() => {
+    explicitDeselectRef.current = false;
     setSubtaskStart(null);
     setSelectedSegmentId((current) => {
       if (!current) return current;
@@ -535,6 +542,25 @@ export function useSegmentAnnotation({
       return found && found.episodeIndex === selectedEpisodeIndex ? current : null;
     });
   }, [selectedEpisodeIndex]);
+
+  useEffect(() => {
+    explicitDeselectRef.current = false;
+  }, [episodeSegments.length]);
+
+  // Auto-select the sole segment when structure is locked (or when review-loop selection is off
+  // and it already carries subtasks) so subtasks and inspector are usable without an extra click.
+  useEffect(() => {
+    if (
+      selectedSegmentId == null &&
+      !explicitDeselectRef.current &&
+      episodeSegments.length === 1 &&
+      (structureReadOnly || (!segmentReview && episodeSegments[0].subtasks.length > 0))
+    ) {
+      const only = episodeSegments[0];
+      selectedSegmentIdRef.current = only.id;
+      setSelectedSegmentId(only.id);
+    }
+  }, [episodeSegments, segmentReview, selectedSegmentId, structureReadOnly]);
 
   const pendingSeekRef = useRef<{ episodeIndex: number; frame: number } | null>(null);
   const flushPendingSeek = useCallback(
@@ -555,12 +581,14 @@ export function useSegmentAnnotation({
   const selectSegment = useCallback(
     (id: string | null, options: { navigate?: boolean } = {}) => {
       if (id == null) {
+        explicitDeselectRef.current = true;
         selectedSegmentIdRef.current = null;
         setSelectedSegmentId(null);
         return;
       }
       const found = findSegment(docRef.current, id);
       if (!found) return;
+      explicitDeselectRef.current = false;
       selectedSegmentIdRef.current = id;
       setSelectedSegmentId(id);
       if (options.navigate === false) return;
@@ -618,7 +646,7 @@ export function useSegmentAnnotation({
   /** N: a new segment from the playhead to the next boundary. */
   const createAtPlayhead = useCallback(() => {
     const episodeIndex = requireEpisode();
-    if (episodeIndex == null || !canEdit) return false;
+    if (episodeIndex == null || !canEditStructure) return false;
     const frame = getFrameIndex();
     const length = lengths.get(episodeIndex)!;
     const range = newSegmentRangeAt(
@@ -649,7 +677,7 @@ export function useSegmentAnnotation({
     if (ok) setSelectedSegmentId(segment.id);
     return ok;
   }, [
-    canEdit,
+    canEditStructure,
     createId,
     dispatch,
     getFrameIndex,
@@ -682,7 +710,7 @@ export function useSegmentAnnotation({
   /** `[` / `]`: set in / out of the selected segment at the playhead. */
   const setEdgeAtPlayhead = useCallback(
     (edge: 'start' | 'end') => {
-      if (!canEdit) return false;
+      if (!canEditStructure) return false;
       const found = requireSelected();
       if (!found) return false;
       if (found.episodeIndex !== selectedEpisodeIndex) return false;
@@ -694,13 +722,13 @@ export function useSegmentAnnotation({
           : { startFrame: found.segment.startFrame, endFrame: frame },
       );
     },
-    [canEdit, getFrameIndex, requireSelected, selectedEpisodeIndex, updateRange],
+    [canEditStructure, getFrameIndex, requireSelected, selectedEpisodeIndex, updateRange],
   );
 
   /** `,` `.`: move one edge of the selected segment by `delta` frames. */
   const nudgeEdge = useCallback(
     (edge: 'start' | 'end', delta: number) => {
-      if (!canEdit) return false;
+      if (!canEditStructure) return false;
       const found = requireSelected();
       if (!found) return false;
       const { segment } = found;
@@ -714,43 +742,46 @@ export function useSegmentAnnotation({
       }
       return ok;
     },
-    [canEdit, requireSelected, selectedEpisodeIndex, setFrameIndex, updateRange],
+    [canEditStructure, requireSelected, selectedEpisodeIndex, setFrameIndex, updateRange],
   );
 
   /** Move the edge of the selected segment nearer to the playhead by `delta` frames. */
   const nudgeEdgeNearPlayhead = useCallback(
     (delta: number) => {
-      if (!canEdit) return false;
+      if (!canEditStructure) return false;
       const found = requireSelected();
       if (!found) return false;
       return nudgeEdge(nearerEdge(found.segment, getFrameIndex()), delta);
     },
-    [canEdit, getFrameIndex, nudgeEdge, requireSelected],
+    [canEditStructure, getFrameIndex, nudgeEdge, requireSelected],
   );
 
   const setRange = useCallback(
     (id: string, range: { startFrame: number; endFrame: number }) => {
-      if (!canEdit) return false;
+      if (!canEditStructure) return false;
       const found = findSegment(docRef.current, id);
       if (!found) return false;
       return updateRange(found, range);
     },
-    [canEdit, updateRange],
+    [canEditStructure, updateRange],
   );
 
   const updateSegment = useCallback(
     (id: string, patch: SegmentPatch) => {
       if (!canEdit) return false;
+      if (!canEditStructure && (patch.startFrame !== undefined || patch.endFrame !== undefined)) {
+        return false;
+      }
       const found = findSegment(docRef.current, id);
       if (!found) return false;
       if (isNoopPatch(found.segment, patch)) return true;
       return dispatch([{ op: 'update', episodeIndex: found.episodeIndex, id, patch }]);
     },
-    [canEdit, dispatch],
+    [canEdit, canEditStructure, dispatch],
   );
 
   const splitAtPlayhead = useCallback(() => {
-    if (!canEdit) return false;
+    if (!canEditStructure) return false;
     const episodeIndex = requireEpisode();
     if (episodeIndex == null) return false;
     const frame = getFrameIndex();
@@ -774,10 +805,10 @@ export function useSegmentAnnotation({
       { notice: { key: 'segments.notice.split', undo: true } },
     );
     return ok;
-  }, [canEdit, createId, dispatch, getFrameIndex, requireEpisode, selected, showNotice]);
+  }, [canEditStructure, createId, dispatch, getFrameIndex, requireEpisode, selected, showNotice]);
 
   const mergeWithNext = useCallback(() => {
-    if (!canEdit) return false;
+    if (!canEditStructure) return false;
     const found = requireSelected();
     if (!found) return false;
     const segments = getEpisodeSegments(docRef.current, found.episodeIndex);
@@ -790,10 +821,10 @@ export function useSegmentAnnotation({
       [{ op: 'merge', episodeIndex: found.episodeIndex, id: found.segment.id, withId: next.id }],
       { notice: { key: 'segments.notice.merged', undo: true } },
     );
-  }, [canEdit, dispatch, requireSelected, showNotice]);
+  }, [canEditStructure, dispatch, requireSelected, showNotice]);
 
   const deleteSelected = useCallback(() => {
-    if (!canEdit) return false;
+    if (!canEditStructure) return false;
     const found = requireSelected();
     if (!found) return false;
     const canDelete = configRef.current.annotation?.canDelete;
@@ -810,7 +841,7 @@ export function useSegmentAnnotation({
     );
     if (ok) setSelectedSegmentId(neighbour?.id ?? null);
     return ok;
-  }, [canEdit, dispatch, requireSelected, showNotice]);
+  }, [canEditStructure, dispatch, requireSelected, showNotice]);
 
   const confirmIds = useCallback(
     (ids: ReadonlyArray<{ episodeIndex: number; id: string }>) => {
@@ -942,6 +973,7 @@ export function useSegmentAnnotation({
       showNotice('segments.notice.allCovered');
       return false;
     }
+    explicitDeselectRef.current = true;
     setSelectedSegmentId(null);
     setFrameIndex(frame);
     return true;
@@ -1145,7 +1177,9 @@ export function useSegmentAnnotation({
       doc,
       ctx,
       canEdit,
+      canEditStructure,
       canEditSubtasks,
+      structureReadOnly,
       editNeedsWiderWindow,
       setNarrow,
       markersOf,
@@ -1217,7 +1251,9 @@ export function useSegmentAnnotation({
       doc,
       ctx,
       canEdit,
+      canEditStructure,
       canEditSubtasks,
+      structureReadOnly,
       editNeedsWiderWindow,
       markersOf,
       episodeMarkers,

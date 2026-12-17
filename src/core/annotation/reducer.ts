@@ -73,6 +73,7 @@ function cloneSegment(segment: Segment): Segment {
     ),
     origin: { ...segment.origin },
     ...(segment.status ? { status: { ...segment.status } } : {}),
+    ...(segment.taskSuggestion ? { taskSuggestion: { ...segment.taskSuggestion } } : {}),
   };
 }
 
@@ -217,6 +218,12 @@ function requireEditable(segment: Segment): void {
   }
 }
 
+function requireStructureEditable(ctx: AnnotationContext, segmentId?: string): void {
+  if (ctx.structureReadOnly) {
+    refuse('STRUCTURE_READ_ONLY', 'Segment structure is read-only', { segmentId });
+  }
+}
+
 function requireFreeId(doc: AnnotationDocument, id: unknown): void {
   if (typeof id !== 'string' || id.trim() === '') {
     refuse('SEGMENT_ID_INVALID', 'A segment needs a non-empty id');
@@ -326,6 +333,7 @@ function applyUnchecked(
   switch (change.op) {
     case 'create':
     case 'restore': {
+      requireStructureEditable(ctx, change.segment?.id);
       const segment = cloneSegment(change.segment);
       requireFreeId(doc, segment?.id);
       checkSegmentShape(segment, length, ctx);
@@ -336,6 +344,7 @@ function applyUnchecked(
       };
     }
     case 'delete': {
+      requireStructureEditable(ctx, change.id);
       const segment = requireSegment(segments, change.id);
       requireEditable(segment);
       return {
@@ -358,6 +367,9 @@ function applyUnchecked(
         if (!PATCH_KEYS.has(key)) {
           refuse('PATCH_INVALID', `"${key}" cannot be updated`, { segmentId: segment.id });
         }
+      }
+      if (patch.startFrame !== undefined || patch.endFrame !== undefined) {
+        requireStructureEditable(ctx, segment.id);
       }
       const next = cloneSegment(segment);
       const old: SegmentPatch = {};
@@ -385,6 +397,13 @@ function applyUnchecked(
         }
         const oldValues: Segment['values'] = {};
         for (const [fieldId, value] of Object.entries(patch.values)) {
+          const declared = ctx.fields?.find((item) => item.id === fieldId);
+          if (declared?.readOnly) {
+            refuse('FIELD_READ_ONLY', `Field "${fieldId}" is read-only`, {
+              segmentId: segment.id,
+              fieldId,
+            });
+          }
           oldValues[fieldId] = segment.values[fieldId] ?? null;
           next.values[fieldId] = Array.isArray(value) ? [...value] : value;
         }
@@ -402,6 +421,7 @@ function applyUnchecked(
       };
     }
     case 'split': {
+      requireStructureEditable(ctx, change.id);
       const segment = requireSegment(segments, change.id);
       requireEditable(segment);
       requireFreeId(doc, change.newId);
@@ -443,6 +463,7 @@ function applyUnchecked(
       };
     }
     case 'merge': {
+      requireStructureEditable(ctx, change.id);
       const first = requireSegment(segments, change.id);
       const second = requireSegment(segments, change.withId);
       requireEditable(first);
@@ -477,6 +498,7 @@ function applyUnchecked(
       };
     }
     case 'unmerge': {
+      requireStructureEditable(ctx, change.id);
       const current = requireSegment(segments, change.id);
       requireEditable(current);
       const before = cloneSegment(change.before);

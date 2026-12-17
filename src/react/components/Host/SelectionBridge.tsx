@@ -7,6 +7,7 @@ import {
   useLeRobotSelection,
 } from '../../contexts/LeRobotContext';
 import type { LeRobotSelection } from '../../contexts/hostTypes';
+import { resolveSeekRequestFrame, type LeRobotSeekRequest } from './seekRequest';
 
 /** The selection carried across a data-source swap. */
 export type SelectionCarry = PendingSelection;
@@ -31,20 +32,23 @@ function sameSelection(a: LeRobotSelection | null, b: LeRobotSelection): boolean
 export function SelectionBridge({
   captureRef,
   onSelectionChange,
+  seekRequest,
 }: {
   captureRef: MutableRefObject<() => SelectionCarry | null>;
   onSelectionChange?: (selection: LeRobotSelection) => void;
+  seekRequest?: LeRobotSeekRequest | null;
 }) {
   const {
     info,
     episodes,
+    isLoading,
     getFrameIndex,
     subscribeFrameIndex,
     hasPendingSelection,
     subscribeSelectionSettled,
   } = useLeRobotData();
-  const { selectedEpisodeIndex } = useLeRobotSelection();
-  const { isPlaying } = useLeRobotPlayback();
+  const { selectedEpisodeIndex, selectEpisode } = useLeRobotSelection();
+  const { isPlaying, currentFrames = [], setFrameIndex } = useLeRobotPlayback();
   const { selectedSegmentId } = useLeRobotSegments();
   const fps = info?.fps || 30;
 
@@ -123,6 +127,71 @@ export function SelectionBridge({
       }),
     [subscribeSelectionSettled],
   );
+
+  const lastSeekIdRef = useRef<number | string | null>(null);
+  const pendingSeekRef = useRef<{
+    id: number | string;
+    episodeIndex: number;
+    fromEpisode: number | null;
+    frame?: number;
+    timeSeconds?: number;
+  } | null>(null);
+
+  // Process imperative in-place seek requests whenever `seekRequest.id` changes.
+  useEffect(() => {
+    if (!seekRequest || seekRequest.id === lastSeekIdRef.current) return;
+    if (!info || episodes.length === 0) return;
+    const targetEpisode = seekRequest.episodeIndex ?? selectedEpisodeIndex;
+    if (targetEpisode == null) return;
+    if (targetEpisode !== selectedEpisodeIndex) {
+      lastSeekIdRef.current = seekRequest.id;
+      if (!episodes.some((episode) => episode.episode_index === targetEpisode)) return;
+      const requestId = seekRequest.id;
+      pendingSeekRef.current = {
+        id: requestId,
+        episodeIndex: targetEpisode,
+        fromEpisode: selectedEpisodeIndex,
+        frame: seekRequest.frame,
+        timeSeconds: seekRequest.timeSeconds,
+      };
+      void selectEpisode(targetEpisode).then((ok) => {
+        if (!ok && pendingSeekRef.current?.id === requestId) {
+          pendingSeekRef.current = null;
+        }
+      });
+      return;
+    }
+    if (isLoading || currentFrames.length === 0) return;
+    lastSeekIdRef.current = seekRequest.id;
+    pendingSeekRef.current = null;
+    setFrameIndex(resolveSeekRequestFrame(seekRequest, fps, currentFrames.length));
+  }, [
+    currentFrames.length,
+    episodes,
+    fps,
+    info,
+    isLoading,
+    seekRequest,
+    selectEpisode,
+    selectedEpisodeIndex,
+    setFrameIndex,
+  ]);
+
+  // Complete a cross-episode seekRequest once the target episode's frames finish loading,
+  // and abandon it if the user navigates to a different episode first.
+  useEffect(() => {
+    const pending = pendingSeekRef.current;
+    if (!pending || isLoading) return;
+    if (selectedEpisodeIndex === pending.episodeIndex) {
+      if (currentFrames.length === 0) return;
+      pendingSeekRef.current = null;
+      setFrameIndex(resolveSeekRequestFrame(pending, fps, currentFrames.length));
+      return;
+    }
+    if (selectedEpisodeIndex !== pending.fromEpisode) {
+      pendingSeekRef.current = null;
+    }
+  }, [currentFrames.length, fps, isLoading, selectedEpisodeIndex, setFrameIndex]);
 
   useEffect(
     () => () => {

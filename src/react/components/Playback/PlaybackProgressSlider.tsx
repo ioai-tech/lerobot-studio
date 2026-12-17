@@ -36,6 +36,8 @@ export interface PlaybackProgressSliderProps {
   /** Rendered right above the progress track on the same x-scale (e.g. host markers). */
   besideTrack?: React.ReactNode;
   segments?: SubtaskSegment[];
+  /** Owning segment bounds for clamping subtask edge drags. */
+  segmentBounds?: ReadonlyArray<{ startFrame: number; endFrame: number }>;
   pendingRange?: PendingSubtaskRange | null;
   subtaskStartFrame?: number | null;
   showEmptySubtaskTrack?: boolean;
@@ -44,8 +46,7 @@ export interface PlaybackProgressSliderProps {
   /** When true, hide the inline timecode header above the track (rendered in the transport bar instead). */
   hideHeader?: boolean;
   onReplaceSegments?: (segments: SubtaskSegment[]) => void;
-  onFillGap?: (startFrame: number, endFrame: number) => void;
-  onDeleteSegment?: (index: number) => void;
+  onFillGap?: (startFrame: number, endFrame: number, clickFrame?: number) => void;
   onRenameSegment?: (index: number) => void;
 }
 
@@ -63,6 +64,7 @@ const PlaybackProgressSliderComponent: React.FC<PlaybackProgressSliderProps> = (
   aboveTrack,
   besideTrack,
   segments = [],
+  segmentBounds,
   pendingRange = null,
   subtaskStartFrame = null,
   showEmptySubtaskTrack = false,
@@ -71,7 +73,6 @@ const PlaybackProgressSliderComponent: React.FC<PlaybackProgressSliderProps> = (
   hideHeader = false,
   onReplaceSegments,
   onFillGap,
-  onDeleteSegment,
   onRenameSegment,
 }) => {
   const { t } = useTranslation();
@@ -384,6 +385,8 @@ const PlaybackProgressSliderComponent: React.FC<PlaybackProgressSliderProps> = (
             segments={segments}
             knownLabels={knownLabels}
             totalFrames={totalFrames}
+            fps={fps}
+            segmentBounds={segmentBounds}
             editable={editRanges}
             subtaskStartFrame={subtaskStartFrame}
             showEmptyTrack={showEmptySubtaskTrack}
@@ -391,7 +394,6 @@ const PlaybackProgressSliderComponent: React.FC<PlaybackProgressSliderProps> = (
             pendingRange={pendingRange}
             onCommit={(next) => onReplaceSegments?.(next)}
             onFillGap={editRanges ? onFillGap : undefined}
-            onDelete={editRanges ? onDeleteSegment : undefined}
             onRename={editRanges ? onRenameSegment : undefined}
           />
         ) : null}

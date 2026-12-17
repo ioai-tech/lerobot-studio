@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ArrowLeftToLine,
@@ -53,7 +53,11 @@ type BarLayout = {
   showNoticePill: boolean;
 };
 
-function useBarLayout(ref: React.RefObject<HTMLElement | null>, hasReviewCta: boolean): BarLayout {
+function useBarLayout(
+  ref: React.RefObject<HTMLElement | null>,
+  hasReviewCta: boolean,
+  hasStructureActions: boolean,
+): BarLayout {
   const [layout, setLayout] = useState<BarLayout>({
     density: 'full',
     showConfirmAllInline: hasReviewCta,
@@ -65,11 +69,10 @@ function useBarLayout(ref: React.RefObject<HTMLElement | null>, hasReviewCta: bo
     const el = ref.current;
     if (!el) return;
     // Exact button + divider + Saved badge widths so nothing ever overflows or crushes.
-    // full buttons: 440px (+183px with Confirm all & Confirm = 623px) + 66px Saved -> 520 / 690.
-    // medium buttons: 350px (+95px with Confirm = 445px; +183px with both = 533px) + 66px Saved -> 420 / 520 (605 for both).
-    const fullMin = hasReviewCta ? 690 : 520;
-    const mediumMin = hasReviewCta ? 520 : 420;
-    const confirmAllMin = 605;
+    // Discount the 6 hidden structural buttons (~180px) when `structureReadOnly` is active.
+    const fullMin = hasStructureActions ? (hasReviewCta ? 690 : 520) : hasReviewCta ? 510 : 340;
+    const mediumMin = hasStructureActions ? (hasReviewCta ? 520 : 420) : hasReviewCta ? 380 : 280;
+    const confirmAllMin = hasStructureActions ? 605 : 450;
     const update = () => {
       const w = el.getBoundingClientRect().width;
       if (w <= 0) return;
@@ -100,7 +103,7 @@ function useBarLayout(ref: React.RefObject<HTMLElement | null>, hasReviewCta: bo
     const observer = new ResizeObserver(update);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [ref, hasReviewCta]);
+  }, [ref, hasReviewCta, hasStructureActions]);
   return layout;
 }
 
@@ -381,9 +384,14 @@ export const SegmentActionBar: React.FC = () => {
   const selected = segments.selected;
   const segment = selected?.segment ?? null;
   const editable = segments.canEdit && Boolean(segment) && !segment?.readOnly;
+  const structureEditable = segments.canEditStructure && Boolean(segment) && !segment?.readOnly;
   const display = segment ? shownReviewDisplay(segment, segments.segmentReview) : null;
   const hasReviewCta = segments.canEdit && segments.segmentReview;
-  const { density, showConfirmAllInline, showNoticePill } = useBarLayout(barRef, hasReviewCta);
+  const { density, showConfirmAllInline, showNoticePill } = useBarLayout(
+    barRef,
+    hasReviewCta,
+    segments.canEditStructure,
+  );
 
   const startSubtask = () => {
     segments.setSubtaskStart(getFrameIndex());
@@ -413,20 +421,20 @@ export const SegmentActionBar: React.FC = () => {
   const showKeysInline = density !== 'compact';
 
   const overflowItems: OverflowItem[] = [
-    ...(segments.canEdit && !showSetInOutInline
+    ...(segments.canEditStructure && !showSetInOutInline
       ? [
           {
             shortcut: 'setIn' as const,
             label: t('segments.actions.setIn'),
             onSelect: () => segments.setEdgeAtPlayhead('start'),
-            disabled: !editable,
+            disabled: !structureEditable,
             group: 'edit' as const,
           },
           {
             shortcut: 'setOut' as const,
             label: t('segments.actions.setOut'),
             onSelect: () => segments.setEdgeAtPlayhead('end'),
-            disabled: !editable,
+            disabled: !structureEditable,
             group: 'edit' as const,
           },
         ]
@@ -449,7 +457,7 @@ export const SegmentActionBar: React.FC = () => {
           },
         ]
       : []),
-    ...(editable
+    ...(structureEditable
       ? [
           {
             shortcut: 'nudgeBack' as const,
@@ -539,6 +547,19 @@ export const SegmentActionBar: React.FC = () => {
   ];
 
   const markingSubtask = segments.subtaskStart != null;
+  const showEditGroup =
+    segments.canEditStructure ||
+    (segments.canEdit && segments.canEditSubtasks && showSubtaskInline);
+  const totalSegments = useMemo(
+    () =>
+      Object.values(segments.doc.episodes).reduce(
+        (sum, episode) => sum + (episode?.segments.length ?? 0),
+        0,
+      ),
+    [segments.doc.episodes],
+  );
+  const showSegmentNav = !(segments.structureReadOnly && totalSegments <= 1);
+  const showNavGroup = showSegmentNav || showLoopInline;
 
   return (
     <div
@@ -547,50 +568,54 @@ export const SegmentActionBar: React.FC = () => {
       data-testid="lerobot-segment-actions"
       data-density={density}
     >
-      {segments.canEdit ? (
+      {showEditGroup ? (
         <div
           role="group"
           aria-label={t('segments.title')}
           className="flex shrink-0 items-center gap-0.5"
         >
-          <QuickActionButton
-            shortcut="new"
-            label={t('segments.actions.new')}
-            icon={<Plus className="size-3.5" />}
-            onClick={segments.createAtPlayhead}
-          />
-          {showSetInOutInline ? (
+          {segments.canEditStructure ? (
             <>
               <QuickActionButton
-                shortcut="setIn"
-                label={t('segments.actions.setIn')}
-                icon={<ArrowLeftToLine className="size-3.5" />}
-                onClick={() => segments.setEdgeAtPlayhead('start')}
-                disabled={!editable}
+                shortcut="new"
+                label={t('segments.actions.new')}
+                icon={<Plus className="size-3.5" />}
+                onClick={segments.createAtPlayhead}
+              />
+              {showSetInOutInline ? (
+                <>
+                  <QuickActionButton
+                    shortcut="setIn"
+                    label={t('segments.actions.setIn')}
+                    icon={<ArrowLeftToLine className="size-3.5" />}
+                    onClick={() => segments.setEdgeAtPlayhead('start')}
+                    disabled={!structureEditable}
+                  />
+                  <QuickActionButton
+                    shortcut="setOut"
+                    label={t('segments.actions.setOut')}
+                    icon={<ArrowRightToLine className="size-3.5" />}
+                    onClick={() => segments.setEdgeAtPlayhead('end')}
+                    disabled={!structureEditable}
+                  />
+                </>
+              ) : null}
+              <QuickActionButton
+                shortcut="split"
+                label={t('segments.actions.split')}
+                icon={<Scissors className="size-3.5" />}
+                onClick={segments.splitAtPlayhead}
+                disabled={segments.episodeSegments.length === 0}
               />
               <QuickActionButton
-                shortcut="setOut"
-                label={t('segments.actions.setOut')}
-                icon={<ArrowRightToLine className="size-3.5" />}
-                onClick={() => segments.setEdgeAtPlayhead('end')}
-                disabled={!editable}
+                shortcut="merge"
+                label={t('segments.actions.merge')}
+                icon={<Merge className="size-3.5" />}
+                onClick={segments.mergeWithNext}
+                disabled={!structureEditable}
               />
             </>
           ) : null}
-          <QuickActionButton
-            shortcut="split"
-            label={t('segments.actions.split')}
-            icon={<Scissors className="size-3.5" />}
-            onClick={segments.splitAtPlayhead}
-            disabled={segments.episodeSegments.length === 0}
-          />
-          <QuickActionButton
-            shortcut="merge"
-            label={t('segments.actions.merge')}
-            icon={<Merge className="size-3.5" />}
-            onClick={segments.mergeWithNext}
-            disabled={!editable}
-          />
           {segments.canEditSubtasks && showSubtaskInline ? (
             markingSubtask ? (
               <QuickActionButton
@@ -609,45 +634,53 @@ export const SegmentActionBar: React.FC = () => {
               />
             )
           ) : null}
-          <QuickActionButton
-            shortcut="delete"
-            label={t('segments.actions.delete')}
-            icon={<Trash2 className="size-3.5" />}
-            onClick={segments.deleteSelected}
-            disabled={!editable}
-            destructive
-          />
+          {segments.canEditStructure ? (
+            <QuickActionButton
+              shortcut="delete"
+              label={t('segments.actions.delete')}
+              icon={<Trash2 className="size-3.5" />}
+              onClick={segments.deleteSelected}
+              disabled={!structureEditable}
+              destructive
+            />
+          ) : null}
         </div>
       ) : null}
 
-      {segments.canEdit ? (
+      {showEditGroup && showNavGroup ? (
         <span className="mx-1 h-4 w-px shrink-0 bg-border/80" aria-hidden />
       ) : null}
 
       {/* Navigation & Loop group */}
-      <div className="flex shrink-0 items-center gap-0.5">
-        <QuickActionButton
-          shortcut="previous"
-          label={t('segments.actions.previous')}
-          icon={<SkipBack className="size-3.5" />}
-          onClick={() => segments.selectRelative(-1)}
-        />
-        <QuickActionButton
-          shortcut="next"
-          label={t('segments.actions.next')}
-          icon={<SkipForward className="size-3.5" />}
-          onClick={() => segments.selectRelative(1)}
-        />
-        {showLoopInline ? (
-          <QuickActionButton
-            shortcut="loop"
-            label={t('segments.actions.loop')}
-            icon={<Repeat className="size-3.5" />}
-            onClick={segments.toggleLoop}
-            pressed={segments.loop}
-          />
-        ) : null}
-      </div>
+      {showNavGroup ? (
+        <div className="flex shrink-0 items-center gap-0.5">
+          {showSegmentNav ? (
+            <>
+              <QuickActionButton
+                shortcut="previous"
+                label={t('segments.actions.previous')}
+                icon={<SkipBack className="size-3.5" />}
+                onClick={() => segments.selectRelative(-1)}
+              />
+              <QuickActionButton
+                shortcut="next"
+                label={t('segments.actions.next')}
+                icon={<SkipForward className="size-3.5" />}
+                onClick={() => segments.selectRelative(1)}
+              />
+            </>
+          ) : null}
+          {showLoopInline ? (
+            <QuickActionButton
+              shortcut="loop"
+              label={t('segments.actions.loop')}
+              icon={<Repeat className="size-3.5" />}
+              onClick={segments.toggleLoop}
+              pressed={segments.loop}
+            />
+          ) : null}
+        </div>
+      ) : null}
 
       {/* History, Overflow & Shortcuts */}
       <span className="mx-1 h-4 w-px shrink-0 bg-border/80" aria-hidden />

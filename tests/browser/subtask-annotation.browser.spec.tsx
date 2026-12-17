@@ -27,7 +27,7 @@ function segmentTitles(host: HTMLElement): string[] {
   return Array.from(host.querySelectorAll('[aria-label="Subtasks"] [role="listitem"]'))
     .map((element) => element.getAttribute('title') ?? '')
     .filter((title) => title.length > 0 && !title.startsWith('Unlabeled'))
-    .map((title) => title.replace(/ \d+–\d+$/, ''));
+    .map((title) => title.replace(/(?: · [\d:.]+–[\d:.]+| \d+–\d+)$/, ''));
 }
 
 type DatasetStatus = {
@@ -210,6 +210,12 @@ describe('browser: subtask viewing and annotation', () => {
       expect.arrayContaining(['phase 1', 'phase 2', 'phase 3']),
     );
 
+    await waitFor(
+      () =>
+        host.querySelector('[aria-label="Select Episode 2"]')?.getAttribute('aria-disabled') ===
+        'false',
+      90_000,
+    );
     const episode1 = host.querySelector<HTMLButtonElement>('[aria-label="Select Episode 2"]');
     expect(episode1).toBeTruthy();
     await act(async () => {

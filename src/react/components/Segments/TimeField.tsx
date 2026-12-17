@@ -11,6 +11,8 @@ export interface TimeFieldProps {
   stacked?: boolean;
   /** Parse and apply; return an error text to keep the typed value marked, or null when applied. */
   onCommit: (text: string) => string | null;
+  /** Optional notification on every keystroke (e.g. for dialog Save buttons). */
+  onTextChange?: (text: string) => void;
 }
 
 /**
@@ -24,12 +26,15 @@ export const TimeField: React.FC<TimeFieldProps> = ({
   disabled,
   stacked = false,
   onCommit,
+  onTextChange,
 }) => {
   const { t } = useTranslation();
   const id = useId();
   const [text, setText] = useState(value);
   const [error, setError] = useState<string | null>(null);
   const editingRef = useRef(false);
+  /** Set by Escape so the synchronous blur that follows never commits the reverted text. */
+  const skipBlurRef = useRef(false);
 
   useEffect(() => {
     if (!editingRef.current) {
@@ -39,6 +44,10 @@ export const TimeField: React.FC<TimeFieldProps> = ({
   }, [value]);
 
   const commit = () => {
+    if (skipBlurRef.current) {
+      skipBlurRef.current = false;
+      return;
+    }
     editingRef.current = false;
     if (text.trim() === value) {
       setText(value);
@@ -69,11 +78,13 @@ export const TimeField: React.FC<TimeFieldProps> = ({
       aria-invalid={error ? true : undefined}
       aria-describedby={error ? `${id}-error` : undefined}
       onFocus={(event) => {
+        skipBlurRef.current = false;
         event.currentTarget.select();
       }}
       onChange={(event) => {
         editingRef.current = true;
         setText(event.target.value);
+        onTextChange?.(event.target.value);
       }}
       onBlur={commit}
       onKeyDown={(event) => {
@@ -83,9 +94,12 @@ export const TimeField: React.FC<TimeFieldProps> = ({
         } else if (event.key === 'Escape') {
           event.preventDefault();
           event.stopPropagation();
+          event.nativeEvent.stopImmediatePropagation?.();
+          skipBlurRef.current = true;
           editingRef.current = false;
           setText(value);
           setError(null);
+          onTextChange?.(value);
           event.currentTarget.blur();
         }
       }}

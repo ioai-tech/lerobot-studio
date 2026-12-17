@@ -1,12 +1,4 @@
-import React, {
-  memo,
-  useMemo,
-  useRef,
-  useEffect,
-  useLayoutEffect,
-  useCallback,
-  useState,
-} from 'react';
+import React, { memo, useMemo, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   useLeRobotData,
@@ -47,11 +39,6 @@ import {
   X,
 } from 'lucide-react';
 import { formatKeycap } from '../../hooks/formatShortcut';
-
-function frameTimeSeconds(timestamp: number | undefined, frameIndex: number, fps: number): number {
-  if (typeof timestamp === 'number' && Number.isFinite(timestamp)) return timestamp;
-  return frameIndex / Math.max(fps, 1);
-}
 
 /**
  * Live tabular timecode & frame counter in the transport bar.
@@ -189,6 +176,8 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({ hasSidebar = true }) =
   const {
     subtaskDialogOpen,
     setSubtaskDialogOpen,
+    editingSubtaskIndex,
+    setEditingSubtaskIndex,
     trimSuggestion,
     setTrimSuggestion,
     returnFromTrimPreview,
@@ -205,7 +194,6 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({ hasSidebar = true }) =
     () => overlaySegmentsOfEpisode(segments.config.overlaySegments, selectedEpisodeIndex),
     [segments.config.overlaySegments, selectedEpisodeIndex],
   );
-  const [renameIndex, setRenameIndex] = useState<number | null>(null);
 
   const { tasks } = useLoading();
   const activeTask = tasks.find(
@@ -249,9 +237,9 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({ hasSidebar = true }) =
 
   useEffect(() => {
     userPausedRef.current = false;
-    setRenameIndex(null);
+    setEditingSubtaskIndex(null);
     setSubtaskDialogOpen(false);
-  }, [selectedEpisodeIndex, setSubtaskDialogOpen]);
+  }, [selectedEpisodeIndex, setEditingSubtaskIndex, setSubtaskDialogOpen]);
 
   useEffect(() => {
     if (isLoading) {
@@ -261,10 +249,10 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({ hasSidebar = true }) =
 
   useEffect(() => {
     if (annotationEnabled) return;
-    setRenameIndex(null);
+    setEditingSubtaskIndex(null);
     cancelPending();
     setSubtaskDialogOpen(false);
-  }, [annotationEnabled, cancelPending, setSubtaskDialogOpen]);
+  }, [annotationEnabled, cancelPending, setEditingSubtaskIndex, setSubtaskDialogOpen]);
 
   const nextMode = () => {
     if (playbackMode === 'sequential') setPlaybackMode('shuffle');
@@ -313,7 +301,7 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({ hasSidebar = true }) =
     if (subtaskDialogOpen) return;
     if (isPlaying) {
       userPausedRef.current = true;
-      setRenameIndex(null);
+      setEditingSubtaskIndex(null);
       setPlaying(false);
       if (pauseToLabel && endAtPlayhead(getFrameIndex())) {
         setSubtaskDialogOpen(true);
@@ -327,6 +315,7 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({ hasSidebar = true }) =
     endAtPlayhead,
     getFrameIndex,
     isPlaying,
+    setEditingSubtaskIndex,
     setPlaying,
     setSubtaskDialogOpen,
     subtaskDialogOpen,
@@ -356,16 +345,48 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({ hasSidebar = true }) =
     segments.clearNotice();
   };
 
-  const renamedSubtask =
-    !pendingRange && renameIndex != null ? currentSegments[renameIndex] : undefined;
+  const editingExisting = !pendingRange && editingSubtaskIndex != null;
+  const renamedSubtask = editingExisting ? currentSegments[editingSubtaskIndex] : undefined;
   const dialogStartFrame =
     pendingRange?.startFrame ??
-    (renameIndex != null ? currentSegments[renameIndex]?.startFrame : 0) ??
+    (editingSubtaskIndex != null ? currentSegments[editingSubtaskIndex]?.startFrame : 0) ??
     0;
   const dialogEndFrame =
     pendingRange?.endFrame ??
-    (renameIndex != null ? currentSegments[renameIndex]?.endFrame : 0) ??
+    (editingSubtaskIndex != null ? currentSegments[editingSubtaskIndex]?.endFrame : 0) ??
     0;
+  const dialogOwnerSegment = useMemo(() => {
+    if (segments.episodeSegments.length === 0) return null;
+    return (
+      segments.episodeSegments.find(
+        (seg) => dialogStartFrame >= seg.startFrame && dialogEndFrame <= seg.endFrame,
+      ) ??
+      (segments.selected?.episodeIndex === selectedEpisodeIndex
+        ? segments.selected.segment
+        : null) ??
+      segments.episodeSegments[0]
+    );
+  }, [
+    dialogEndFrame,
+    dialogStartFrame,
+    segments.episodeSegments,
+    segments.selected,
+    selectedEpisodeIndex,
+  ]);
+  const dialogMinFrame = dialogOwnerSegment?.startFrame ?? 0;
+  const dialogMaxFrame = dialogOwnerSegment?.endFrame ?? Math.max(0, totalFrames - 1);
+  const dialogExistingSubtasks = useMemo(
+    () =>
+      editingExisting
+        ? currentSegments.filter((_, index) => index !== editingSubtaskIndex)
+        : currentSegments,
+    [currentSegments, editingExisting, editingSubtaskIndex],
+  );
+  const hideRedundantSegmentTrack =
+    segments.structureReadOnly &&
+    segments.episodeSegments.length === 1 &&
+    segments.episodeSegments[0].startFrame === 0 &&
+    segments.episodeSegments[0].endFrame === totalFrames - 1;
 
   if (totalFrames === 0 && !isLoading && !activeTask) {
     return (
@@ -497,13 +518,13 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({ hasSidebar = true }) =
                   onSeek={setFrameIndex}
                 />
               ) : null}
-              {showSegments ? (
+              {showSegments && !hideRedundantSegmentTrack ? (
                 <SegmentTrack
                   segments={segments.episodeSegments}
                   totalFrames={totalFrames}
                   fps={fps}
                   selectedId={segments.selectedSegmentId}
-                  editable={segments.canEdit}
+                  editable={segments.canEditStructure}
                   segmentReview={segments.segmentReview}
                   onSelect={segments.selectSegment}
                   onCommitRange={segments.setRange}
@@ -513,22 +534,43 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({ hasSidebar = true }) =
           }
           besideTrack={<MarkerLanes totalFrames={totalFrames} fps={fps} onSeek={setFrameIndex} />}
           segments={currentSegments}
+          segmentBounds={segments.episodeSegments}
           pendingRange={annotationEnabled ? pendingRange : null}
           subtaskStartFrame={showSegments ? segments.subtaskStart : null}
-          showEmptySubtaskTrack={pauseToLabel}
+          showEmptySubtaskTrack={
+            pauseToLabel || (annotationEnabled && segments.episodeSegments.length > 0)
+          }
           editRanges={annotationEnabled && !subtaskDialogOpen}
           knownLabels={knownLabels}
           onReplaceSegments={(next) => {
             replaceEpisodeSegments(next);
           }}
-          onDeleteSegment={removeSegment}
           onFillGap={
             annotationEnabled
-              ? (startFrame, endFrame) => {
-                  setRenameIndex(null);
+              ? (startFrame, endFrame, clickFrame) => {
+                  let boundedStart = startFrame;
+                  let boundedEnd = endFrame;
+                  if (segments.episodeSegments.length > 0) {
+                    const anchor = clickFrame ?? startFrame;
+                    const owner =
+                      segments.episodeSegments.find(
+                        (seg) => anchor >= seg.startFrame && anchor <= seg.endFrame,
+                      ) ??
+                      segments.episodeSegments.find(
+                        (seg) => seg.startFrame <= endFrame && startFrame <= seg.endFrame,
+                      );
+                    if (!owner) {
+                      segments.showNotice('segments.notice.subtaskOutside', undefined, 'error');
+                      return;
+                    }
+                    boundedStart = Math.max(startFrame, owner.startFrame);
+                    boundedEnd = Math.min(endFrame, owner.endFrame);
+                    if (boundedStart > boundedEnd) return;
+                  }
+                  setEditingSubtaskIndex(null);
                   userPausedRef.current = true;
                   setPlaying(false);
-                  if (beginPendingRange(startFrame, endFrame)) {
+                  if (beginPendingRange(boundedStart, boundedEnd)) {
                     setSubtaskDialogOpen(true);
                   }
                 }
@@ -538,7 +580,7 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({ hasSidebar = true }) =
             annotationEnabled
               ? (index) => {
                   cancelPending();
-                  setRenameIndex(index);
+                  setEditingSubtaskIndex(index);
                   userPausedRef.current = true;
                   setPlaying(false);
                   setSubtaskDialogOpen(true);
@@ -722,31 +764,43 @@ export const PlaybackBar: React.FC<PlaybackBarProps> = ({ hasSidebar = true }) =
           setSubtaskDialogOpen(open);
           if (!open) {
             cancelPending();
-            setRenameIndex(null);
+            setEditingSubtaskIndex(null);
           }
         }}
         startFrame={dialogStartFrame}
         endFrame={dialogEndFrame}
-        startSeconds={frameTimeSeconds(
-          currentFrames[dialogStartFrame]?.timestamp,
-          dialogStartFrame,
-          fps,
-        )}
-        endSeconds={frameTimeSeconds(currentFrames[dialogEndFrame]?.timestamp, dialogEndFrame, fps)}
+        fps={fps}
+        minFrame={dialogMinFrame}
+        maxFrame={dialogMaxFrame}
+        existingSubtasks={dialogExistingSubtasks}
         initialLabel={
           pendingRange
             ? ''
-            : ((renameIndex != null ? currentSegments[renameIndex]?.label : '') ?? '')
+            : ((editingSubtaskIndex != null ? currentSegments[editingSubtaskIndex]?.label : '') ??
+              '')
         }
         labelHint={renamedSubtask ? (subtaskLabelHint(renamedSubtask) ?? undefined) : undefined}
         knownLabels={knownLabels}
-        onSave={(label) => {
-          if (renameIndex != null && !pendingRange) {
-            updateSegment(renameIndex, { ...currentSegments[renameIndex], label });
-            setRenameIndex(null);
+        onDelete={
+          editingExisting && editingSubtaskIndex != null
+            ? () => {
+                removeSegment(editingSubtaskIndex);
+                setEditingSubtaskIndex(null);
+              }
+            : undefined
+        }
+        onSave={({ label, startFrame, endFrame }) => {
+          if (editingExisting && editingSubtaskIndex != null) {
+            updateSegment(editingSubtaskIndex, {
+              ...currentSegments[editingSubtaskIndex],
+              label,
+              startFrame,
+              endFrame,
+            });
+            setEditingSubtaskIndex(null);
             return;
           }
-          commitPending(label, { startFrame: dialogStartFrame, endFrame: dialogEndFrame });
+          commitPending(label, { startFrame, endFrame });
         }}
       />
     </div>
