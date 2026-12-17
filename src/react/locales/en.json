@@ -124,7 +124,9 @@
     "save": "Save",
     "rangeTrack": "Subtasks",
     "resizeBoundary": "Move boundary",
-    "unlabeledGap": "Unlabeled {{start}}–{{end}}"
+    "unlabeledGap": "Unlabeled {{start}}–{{end}}",
+    "errorOutOfBounds": "Range must stay within {{min}}–{{max}}.",
+    "errorOverlapNamed": "Overlaps subtask \"{{label}}\"."
   },
   "health": {
     "noData": "Load a dataset to see health checks",
@@ -914,7 +916,19 @@
       "timeInvalid": "Use m:ss.cc, for example 0:47.50",
       "addTag": "Add to {{field}}",
       "addTagPlaceholder": "Add…",
-      "removeTag": "Remove {{tag}}"
+      "removeTag": "Remove {{tag}}",
+      "range": "Range",
+      "applySuggestion": "Apply",
+      "details": "Details"
+    },
+    "subtasks": {
+      "title": "Subtasks",
+      "listLabel": "Segment subtasks",
+      "add": "Add subtask",
+      "edit": "Edit subtask {{label}}",
+      "delete": "Delete subtask {{label}}",
+      "empty": "No subtasks yet.",
+      "countBadge": "{count, plural, one {# subtask} other {# subtasks}}"
     },
     "actions": {
       "new": "New",
@@ -981,6 +995,7 @@
       "subtaskInvalid": "Subtasks must not overlap.",
       "subtaskOutside": "A subtask must lie inside one segment.",
       "subtaskNeedsSegment": "Add a segment first: subtasks belong to a segment.",
+      "subtaskFull": "Every frame in this segment is already covered by subtasks.",
       "suggestionsApplied": "Added {count, plural, one {# suggested segment} other {# suggested segments}} to review.",
       "excludedNotConfirmed": "An excluded segment is not confirmed.",
       "nextToReview": "Next to review: #{{n}}.",
@@ -992,6 +1007,7 @@
       "SEGMENT_ID_TAKEN": "That segment id is already used.",
       "SEGMENT_ID_INVALID": "The segment has no id.",
       "SEGMENT_READ_ONLY": "This segment is read-only.",
+      "STRUCTURE_READ_ONLY": "Segment structure is locked.",
       "RANGE_INVALID": "In must be at or before Out.",
       "RANGE_OUTSIDE_EPISODE": "The range is outside the episode.",
       "SEGMENT_OVERLAP": "Segments cannot overlap.",
@@ -1000,6 +1016,7 @@
       "SUBTASK_OVERLAP": "Subtasks cannot overlap.",
       "FIELD_UNKNOWN": "This field is not available.",
       "FIELD_INVALID": "That value is not allowed for this field.",
+      "FIELD_READ_ONLY": "This field is read-only.",
       "PATCH_INVALID": "This change is not valid.",
       "SPLIT_OUTSIDE_SEGMENT": "Split inside a segment, after its first frame.",
       "MERGE_NOT_ADJACENT": "Only neighbouring segments can be merged.",

@@ -47,6 +47,16 @@ export interface SegmentStatus {
 /** Value of a host-declared field: `select` and `text` hold a string, `tags` a string list. */
 export type SegmentFieldValue = string | string[] | null;
 
+/** A host-provided task suggestion shown under the task input for 1-click apply. */
+export interface SegmentTaskSuggestion {
+  /** Suggested task description text. */
+  text: string;
+  /** Optional short badge shown beside the suggestion (e.g. `"95%"`). */
+  badge?: string;
+  /** Optional custom button label; defaults to the localized Apply copy. */
+  actionLabel?: string;
+}
+
 /** One reviewed range of an episode; exported as its own episode. */
 export interface Segment {
   /** Stable id from the host's `createSegmentId` (default `crypto.randomUUID()`). */
@@ -65,6 +75,12 @@ export interface Segment {
    * exported.
    */
   taskHint?: string;
+  /**
+   * Host task suggestion shown under the task input with a 1-click apply button
+   * while the segment is editable and its current task differs. Never emitted
+   * in a change and never exported.
+   */
+  taskSuggestion?: SegmentTaskSuggestion;
   /** Subtasks inside this segment (episode frames), sorted, non-overlapping; gaps allowed. */
   subtasks: SegmentSubtask[];
   /** Values keyed by host field id. */
@@ -155,6 +171,17 @@ export interface AnnotationField {
    * that segment's task. A split keeps every value on both halves either way.
    */
   inherit?: boolean;
+  /**
+   * When true, rendered as static read-only metadata even while the segment is
+   * editable, and updates to this field are refused.
+   */
+  readOnly?: boolean;
+  /**
+   * Placement in the segment inspector. `'primary'` (default) renders directly;
+   * `'details'` groups into a collapsible disclosure at the bottom.
+   * @defaultValue 'primary'
+   */
+  section?: 'primary' | 'details';
 }
 
 export type AnnotationRefusalCode =
@@ -163,6 +190,7 @@ export type AnnotationRefusalCode =
   | 'SEGMENT_ID_TAKEN'
   | 'SEGMENT_ID_INVALID'
   | 'SEGMENT_READ_ONLY'
+  | 'STRUCTURE_READ_ONLY'
   | 'RANGE_INVALID'
   | 'RANGE_OUTSIDE_EPISODE'
   | 'SEGMENT_OVERLAP'
@@ -171,6 +199,7 @@ export type AnnotationRefusalCode =
   | 'SUBTASK_OVERLAP'
   | 'FIELD_UNKNOWN'
   | 'FIELD_INVALID'
+  | 'FIELD_READ_ONLY'
   | 'PATCH_INVALID'
   | 'SPLIT_OUTSIDE_SEGMENT'
   | 'MERGE_NOT_ADJACENT'
@@ -197,6 +226,12 @@ export interface AnnotationContext {
   episodeLength: (episodeIndex: number) => number | undefined;
   /** Declared fields. When given, `values` are checked against them. */
   fields?: readonly AnnotationField[];
+  /**
+   * When true, structural segment mutations (create, delete, restore, split,
+   * merge, unmerge, and `startFrame` / `endFrame` patches) are refused while
+   * task, custom fields, subtasks, confirm, and unconfirm remain allowed.
+   */
+  structureReadOnly?: boolean;
 }
 
 export type ApplyChangeResult =

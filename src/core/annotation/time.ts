@@ -52,3 +52,22 @@ export function outTimeToFrame(text: string, fps: number): number | null {
   const seconds = parseSegmentTime(text);
   return seconds == null ? null : Math.round(seconds * fps) - 1;
 }
+
+/** Compact time for subtask lists and tooltips: `m:ss.d` (or `h:mm:ss.d`), 0.1 s precision. */
+export function formatSubtaskTime(seconds: number): string {
+  const totalTenths = Math.max(0, Math.round(seconds * 10));
+  const tenths = totalTenths % 10;
+  const totalSeconds = Math.floor(totalTenths / 10);
+  const secs = totalSeconds % 60;
+  const totalMinutes = Math.floor(totalSeconds / 60);
+  const mins = totalMinutes % 60;
+  const hours = Math.floor(totalMinutes / 60);
+  const tail = `${String(secs).padStart(2, '0')}.${tenths}`;
+  return hours > 0 ? `${hours}:${String(mins).padStart(2, '0')}:${tail}` : `${mins}:${tail}`;
+}
+
+/** Compact formatted range (`0:00.0–0:16.3`) for an inclusive frame interval. */
+export function formatSubtaskFrameRange(startFrame: number, endFrame: number, fps: number): string {
+  const rate = fps > 0 ? fps : 30;
+  return `${formatSubtaskTime(startFrame / rate)}–${formatSubtaskTime((endFrame + 1) / rate)}`;
+}

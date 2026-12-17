@@ -6,6 +6,8 @@ import type { PendingSubtaskRange } from '../../contexts/useSubtaskAnnotation';
 import {
   buildSubtaskLane,
   colorForSubtaskLabel,
+  formatSubtaskFrameRange,
+  formatSubtaskTime,
   frameAtFraction,
   frameRangeFractions,
   frameRangeStyle,
@@ -39,6 +41,10 @@ export interface SubtaskRangeTrackProps {
   segments: SubtaskSegment[];
   knownLabels: string[];
   totalFrames: number;
+  /** Frames per second for readable hover timecodes. @defaultValue 30 */
+  fps?: number;
+  /** Owning segment bounds used to clamp edge drags inside each subtask's segment. */
+  segmentBounds?: ReadonlyArray<{ startFrame: number; endFrame: number }>;
   editable: boolean;
   /** Frame where the user started marking a subtask (`Shift+[`), before ending it. */
   subtaskStartFrame?: number | null;
@@ -47,7 +53,7 @@ export interface SubtaskRangeTrackProps {
   pendingRange?: PendingSubtaskRange | null;
   onJump: (frameIndex: number) => void;
   onCommit: (segments: SubtaskSegment[]) => void;
-  onFillGap?: (startFrame: number, endFrame: number) => void;
+  onFillGap?: (startFrame: number, endFrame: number, clickFrame?: number) => void;
   onDelete?: (index: number) => void;
   onRename?: (index: number) => void;
 }
@@ -56,6 +62,8 @@ export const SubtaskRangeTrack: React.FC<SubtaskRangeTrackProps> = ({
   segments,
   knownLabels,
   totalFrames,
+  fps = 30,
+  segmentBounds,
   editable,
   subtaskStartFrame = null,
   showEmptyTrack = false,
@@ -80,15 +88,29 @@ export const SubtaskRangeTrack: React.FC<SubtaskRangeTrackProps> = ({
       const drag = dragRef.current;
       if (!track || !drag) return;
       const frame = frameFromClientX(clientX, track, totalFrames);
+      const current = segments[drag.index];
+      const owner =
+        current && segmentBounds?.length
+          ? segmentBounds.find(
+              (seg) => current.startFrame >= seg.startFrame && current.endFrame <= seg.endFrame,
+            )
+          : undefined;
       try {
-        const next = resizeSubtaskClipEdge(segments, drag.index, drag.edge, frame, totalFrames);
+        const next = resizeSubtaskClipEdge(
+          segments,
+          drag.index,
+          drag.edge,
+          frame,
+          totalFrames,
+          owner ? { minFrame: owner.startFrame, maxFrame: owner.endFrame } : undefined,
+        );
         draftRef.current = next;
         setDraft(next);
       } catch {
         // Keep the last valid partition.
       }
     },
-    [segments, totalFrames],
+    [segmentBounds, segments, totalFrames],
   );
 
   const stopDrag = useCallback(() => {
@@ -167,17 +189,20 @@ export const SubtaskRangeTrack: React.FC<SubtaskRangeTrackProps> = ({
             }}
             title={
               isSegment
-                ? `${shown} ${item.startFrame}–${item.endFrame}`
+                ? `${shown} · ${formatSubtaskFrameRange(item.startFrame, item.endFrame, fps)}`
                 : t('subtask.unlabeledGap', 'Unlabeled {{start}}–{{end}}', {
-                    start: item.startFrame,
-                    end: item.endFrame,
+                    start: formatSubtaskTime(item.startFrame / Math.max(fps, 1)),
+                    end: formatSubtaskTime((item.endFrame + 1) / Math.max(fps, 1)),
                   })
             }
             onClick={(event) => {
               if (!editable || isSegment || !onFillGap) return;
               event.preventDefault();
               event.stopPropagation();
-              onFillGap(item.startFrame, item.endFrame);
+              const clickFrame = trackRef.current
+                ? frameFromClientX(event.clientX, trackRef.current, totalFrames)
+                : item.startFrame;
+              onFillGap(item.startFrame, item.endFrame, clickFrame);
             }}
             onDoubleClick={(event) => {
               if (!editable || !isSegment || !onRename) return;

@@ -124,7 +124,9 @@
     "save": "保存",
     "rangeTrack": "子任务",
     "resizeBoundary": "移动分界",
-    "unlabeledGap": "未标注 {{start}}–{{end}}"
+    "unlabeledGap": "未标注 {{start}}–{{end}}",
+    "errorOutOfBounds": "范围必须在 {{min}}–{{max}} 之内。",
+    "errorOverlapNamed": "与子任务“{{label}}”重叠。"
   },
   "health": {
     "noData": "加载数据集后可查看健康检查",
@@ -914,7 +916,19 @@
       "timeInvalid": "请使用 分:秒.百分秒，例如 0:47.50",
       "addTag": "添加到 {{field}}",
       "addTagPlaceholder": "添加…",
-      "removeTag": "移除 {{tag}}"
+      "removeTag": "移除 {{tag}}",
+      "range": "区间",
+      "applySuggestion": "应用",
+      "details": "详细信息"
+    },
+    "subtasks": {
+      "title": "子任务",
+      "listLabel": "分段子任务",
+      "add": "添加子任务",
+      "edit": "编辑子任务 {{label}}",
+      "delete": "删除子任务 {{label}}",
+      "empty": "暂无子任务。",
+      "countBadge": "{count} 个子任务"
     },
     "actions": {
       "new": "新建",
@@ -981,6 +995,7 @@
       "subtaskInvalid": "子任务不能重叠。",
       "subtaskOutside": "子任务必须位于一个分段之内。",
       "subtaskNeedsSegment": "请先添加分段：子任务属于分段。",
+      "subtaskFull": "该分段的所有帧均已覆盖子任务。",
       "suggestionsApplied": "已添加 {count} 个建议分段待审核。",
       "excludedNotConfirmed": "已排除的分段不能确认。",
       "nextToReview": "下一个待审核：#{{n}}。",
@@ -992,6 +1007,7 @@
       "SEGMENT_ID_TAKEN": "该分段 ID 已被使用。",
       "SEGMENT_ID_INVALID": "分段缺少 ID。",
       "SEGMENT_READ_ONLY": "该分段为只读。",
+      "STRUCTURE_READ_ONLY": "分段结构已锁定。",
       "RANGE_INVALID": "入点必须不晚于出点。",
       "RANGE_OUTSIDE_EPISODE": "范围超出了片段。",
       "SEGMENT_OVERLAP": "分段不能重叠。",
@@ -1000,6 +1016,7 @@
       "SUBTASK_OVERLAP": "子任务不能重叠。",
       "FIELD_UNKNOWN": "该字段不可用。",
       "FIELD_INVALID": "该字段不允许这个值。",
+      "FIELD_READ_ONLY": "该字段为只读。",
       "PATCH_INVALID": "此更改无效。",
       "SPLIT_OUTSIDE_SEGMENT": "请在分段内、第一帧之后拆分。",
       "MERGE_NOT_ADJACENT": "只能合并相邻的分段。",

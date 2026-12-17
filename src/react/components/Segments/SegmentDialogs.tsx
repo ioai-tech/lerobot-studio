@@ -92,6 +92,7 @@ function ShortcutSheet() {
 
   for (const item of SEGMENT_SHORTCUTS) {
     if (item.edit && !segments.canEdit) continue;
+    if (item.structure && !segments.canEditStructure) continue;
     if (!segments.segmentReview && (item.id === 'confirm' || item.id === 'confirmAll')) continue;
     if (!segments.canEditSubtasks && (item.id === 'subtaskStart' || item.id === 'subtaskEnd')) {
       continue;
@@ -104,6 +105,7 @@ function ShortcutSheet() {
 
   if (segments.canEdit) {
     for (const field of segments.fields) {
+      if (field.readOnly) continue;
       for (const option of field.options ?? []) {
         if (!option.key) continue;
         grouped.navigation.push({

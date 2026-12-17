@@ -112,6 +112,7 @@ export const LeRobotDataProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const [sourceSubtasks, setSourceSubtasks] = useState<SubtaskTable>({});
   const [sourceSubtaskIndices, setSourceSubtaskIndices] = useState<Array<number | null>>([]);
   const [subtaskDialogOpen, setSubtaskDialogOpen] = useState(false);
+  const [editingSubtaskIndex, setEditingSubtaskIndex] = useState<number | null>(null);
   const [trimSuggestion, setTrimSuggestion] = useState<{
     episodeIndex: number;
     range: EpisodeTrimRange;
@@ -554,6 +555,7 @@ export const LeRobotDataProvider: React.FC<{ children: React.ReactNode }> = ({ c
     setSourceSubtasks({});
     setSourceSubtaskIndices([]);
     setSubtaskDialogOpen(false);
+    setEditingSubtaskIndex(null);
     setEpisodeEditMode(false);
     setTrimSuggestion(null);
     resetSegments();
@@ -678,6 +680,7 @@ export const LeRobotDataProvider: React.FC<{ children: React.ReactNode }> = ({ c
       /** Edits and dialogs belong to the source they were made on. */
       const resetEditing = () => {
         setSubtaskDialogOpen(false);
+        setEditingSubtaskIndex(null);
         setEpisodeEditMode(false);
         setTrimSuggestion(null);
         resetSegments();
@@ -1340,12 +1343,15 @@ export const LeRobotDataProvider: React.FC<{ children: React.ReactNode }> = ({ c
       setHealthDialogOpen,
       subtaskDialogOpen,
       setSubtaskDialogOpen,
+      editingSubtaskIndex,
+      setEditingSubtaskIndex,
       episodeEditMode,
       setEpisodeEditMode,
     }),
     [
       healthDialogOpen,
       subtaskDialogOpen,
+      editingSubtaskIndex,
       episodeEditMode,
       trimSuggestion,
       returnFromTrimPreview,

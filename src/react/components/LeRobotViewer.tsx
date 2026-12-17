@@ -35,6 +35,7 @@ import type {
 } from '../contexts/hostTypes';
 import { HostChrome } from './Host/HostChrome';
 import { SelectionBridge, type SelectionCarry } from './Host/SelectionBridge';
+import type { LeRobotSeekRequest } from './Host/seekRequest';
 import { useKeyboardShortcuts } from '../hooks/useKeyboardShortcuts';
 import type { LeRobotKeyboardScope } from '../hooks/pageKeys';
 import { useBrowserOnline } from '../hooks/useBrowserOnline';
@@ -82,6 +83,12 @@ export interface LeRobotViewerProps {
   language?: string;
   /** Show the episode sidebar. @defaultValue true */
   showSidebar?: boolean;
+  /**
+   * Allow collapsing and expanding the left sidebar to 0px for full-width
+   * inspection. Only applies when `showSidebar` is true in horizontal layout.
+   * @defaultValue false
+   */
+  collapsibleSidebar?: boolean;
   /** Show playback controls. @defaultValue true */
   showPlaybackBar?: boolean;
   /** Additional class name applied to the scoped viewer root. */
@@ -194,15 +201,24 @@ export interface LeRobotViewerProps {
    * @defaultValue 'fit'
    */
   stackedLayout?: LeRobotStackedLayout;
+  /**
+   * Imperative in-place seek request: whenever `seekRequest?.id` changes to a
+   * new non-null value, seeks the viewer (switching episodes if `episodeIndex`
+   * differs) without remounting or resetting the panel layout.
+   */
+  seekRequest?: LeRobotSeekRequest | null;
 }
 
 /** How a narrow (stacked) viewer shares its height; see `LeRobotViewerProps.stackedLayout`. */
 export type LeRobotStackedLayout = 'fit' | 'scroll';
 
+export type { LeRobotSeekRequest };
+
 /** Viewer without the provider wrapper; render inside `LeRobotStudioProvider`. */
 export function LeRobotViewerContent({
   dataSource,
   showSidebar = true,
+  collapsibleSidebar = false,
   showPlaybackBar = true,
   onFatalError,
   enableKeyboardShortcuts = true,
@@ -223,6 +239,7 @@ export function LeRobotViewerContent({
   onSelectionChange,
   segmentReview,
   stackedLayout = 'fit',
+  seekRequest,
 }: Omit<LeRobotViewerProps, 'theme' | 'language' | 'className' | 'messages' | 'themeTokens'> & {
   showSidebar: boolean;
   showPlaybackBar: boolean;
@@ -550,6 +567,7 @@ export function LeRobotViewerContent({
       <LeRobotCameraLabelsContext.Provider value={cameraLabels}>
         <ViewerLayout
           showSidebar={showSidebar}
+          collapsibleSidebar={collapsibleSidebar}
           showPlaybackBar={showPlaybackBar}
           showToaster={false}
           sidebar={<EpisodeSidebar />}
@@ -561,7 +579,11 @@ export function LeRobotViewerContent({
           stackedLayout={stackedLayout}
         />
       </LeRobotCameraLabelsContext.Provider>
-      <SelectionBridge captureRef={captureSelectionRef} onSelectionChange={onSelectionChange} />
+      <SelectionBridge
+        captureRef={captureSelectionRef}
+        onSelectionChange={onSelectionChange}
+        seekRequest={seekRequest}
+      />
     </AuxiliarySeriesProvider>
   );
 }
@@ -571,6 +593,7 @@ export const LeRobotViewer: React.FC<LeRobotViewerProps> = ({
   theme,
   language,
   showSidebar = true,
+  collapsibleSidebar = false,
   showPlaybackBar = true,
   className,
   onFatalError,
@@ -594,6 +617,7 @@ export const LeRobotViewer: React.FC<LeRobotViewerProps> = ({
   themeTokens,
   segmentReview,
   stackedLayout,
+  seekRequest,
 }) => {
   return (
     <LeRobotStudioProvider
@@ -607,6 +631,7 @@ export const LeRobotViewer: React.FC<LeRobotViewerProps> = ({
       <LeRobotViewerContent
         dataSource={dataSource}
         showSidebar={showSidebar}
+        collapsibleSidebar={collapsibleSidebar}
         showPlaybackBar={showPlaybackBar}
         onFatalError={onFatalError}
         enableKeyboardShortcuts={enableKeyboardShortcuts}
@@ -627,6 +652,7 @@ export const LeRobotViewer: React.FC<LeRobotViewerProps> = ({
         onSelectionChange={onSelectionChange}
         segmentReview={segmentReview}
         stackedLayout={stackedLayout}
+        seekRequest={seekRequest}
       />
     </LeRobotStudioProvider>
   );

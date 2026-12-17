@@ -25,6 +25,7 @@ export { LeRobotViewer, LeRobotViewerContent } from './components/LeRobotViewer'
 export { preloadLeRobotViewer } from './preload';
 export type { LeRobotKeyboardScope } from './hooks/pageKeys';
 export type {
+  LeRobotSeekRequest,
   LeRobotStackedLayout,
   LeRobotViewerError,
   LeRobotViewerErrorCode,
@@ -111,6 +112,7 @@ export type {
   SegmentPatch,
   SegmentStatus,
   SegmentSubtask,
+  SegmentTaskSuggestion,
 } from '../core/annotation/types';
 export { applyChange } from '../core/annotation/reducer';
 export { setParquetWasmUrl } from '../platform/workers/wasmConfig';

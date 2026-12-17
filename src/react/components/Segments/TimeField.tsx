@@ -11,6 +11,8 @@ export interface TimeFieldProps {
   stacked?: boolean;
   /** Parse and apply; return an error text to keep the typed value marked, or null when applied. */
   onCommit: (text: string) => string | null;
+  /** Optional notification on every keystroke (e.g. for dialog Save buttons). */
+  onTextChange?: (text: string) => void;
 }
 
 /**
@@ -24,6 +26,7 @@ export const TimeField: React.FC<TimeFieldProps> = ({
   disabled,
   stacked = false,
   onCommit,
+  onTextChange,
 }) => {
   const { t } = useTranslation();
   const id = useId();
@@ -74,6 +77,7 @@ export const TimeField: React.FC<TimeFieldProps> = ({
       onChange={(event) => {
         editingRef.current = true;
         setText(event.target.value);
+        onTextChange?.(event.target.value);
       }}
       onBlur={commit}
       onKeyDown={(event) => {

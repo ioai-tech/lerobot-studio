@@ -200,17 +200,51 @@ export function createManualSegment(input: {
   };
 }
 
-/** Option of a `select` field bound to a shortcut key. */
+/** Option of an editable `select` field bound to a shortcut key. */
 export function fieldOptionForKey(
   fields: readonly AnnotationField[] | undefined,
   key: string,
 ): { field: AnnotationField; value: string } | null {
   for (const field of fields ?? []) {
-    if (field.kind !== 'select') continue;
+    if (field.kind !== 'select' || field.readOnly) continue;
     const option = field.options?.find((item) => item.key === key);
     if (option) return { field, value: option.value };
   }
   return null;
+}
+
+/**
+ * Smart default range for a new subtask inside `segment`:
+ * 1. If `playheadFrame` falls inside an uncovered gap within `segment`, from `playheadFrame` to the end of that gap.
+ * 2. Otherwise the first uncovered gap after `playheadFrame`, else the first available gap in `segment`.
+ * 3. `null` when every frame of `segment` is already covered by subtasks.
+ */
+export function defaultNewSubtaskRange(
+  segment: Pick<Segment, 'startFrame' | 'endFrame' | 'subtasks'>,
+  playheadFrame: number,
+): { startFrame: number; endFrame: number } | null {
+  if (segment.startFrame > segment.endFrame) return null;
+  const sorted = [...segment.subtasks]
+    .filter((item) => item.endFrame >= segment.startFrame && item.startFrame <= segment.endFrame)
+    .sort((a, b) => a.startFrame - b.startFrame || a.endFrame - b.endFrame);
+  const gaps: Array<{ startFrame: number; endFrame: number }> = [];
+  let cursor = segment.startFrame;
+  for (const item of sorted) {
+    const start = Math.max(segment.startFrame, item.startFrame);
+    const end = Math.min(segment.endFrame, item.endFrame);
+    if (start > cursor) gaps.push({ startFrame: cursor, endFrame: start - 1 });
+    cursor = Math.max(cursor, end + 1);
+  }
+  if (cursor <= segment.endFrame) {
+    gaps.push({ startFrame: cursor, endFrame: segment.endFrame });
+  }
+  if (gaps.length === 0) return null;
+  const containing = gaps.find(
+    (gap) => playheadFrame >= gap.startFrame && playheadFrame <= gap.endFrame,
+  );
+  if (containing) return { startFrame: playheadFrame, endFrame: containing.endFrame };
+  const after = gaps.find((gap) => gap.startFrame > playheadFrame);
+  return after ?? gaps[0];
 }
 
 /** Number of the segment (1-based) in its episode, by start frame. */

@@ -17,6 +17,7 @@ export type {
   SegmentReviewDisplay,
   SegmentStatus,
   SegmentSubtask,
+  SegmentTaskSuggestion,
   ViewerApplyResult,
   ViewerChange,
   ViewerRefusal,
@@ -33,7 +34,13 @@ export {
   partitionSubtasks,
   sortSegments,
 } from './reducer';
-export { hasSubtaskLabel, segmentTaskHint, subtaskLabelHint, withoutDisplayHints } from './hints';
+export {
+  hasSubtaskLabel,
+  segmentTaskHint,
+  segmentTaskSuggestion,
+  subtaskLabelHint,
+  withoutDisplayHints,
+} from './hints';
 export type { AnnotationHistory, AnnotationHistoryEntry } from './history';
 export {
   ANNOTATION_HISTORY_LIMIT,
@@ -67,6 +74,7 @@ export {
 export {
   clipSubtasksToRange,
   createManualSegment,
+  defaultNewSubtaskRange,
   effectiveSegmentFilter,
   fieldOptionForKey,
   hasSegmentIssue,
@@ -93,6 +101,8 @@ export {
 } from './exportSegments';
 export {
   formatSegmentTime,
+  formatSubtaskFrameRange,
+  formatSubtaskTime,
   frameToInTime,
   frameToOutTime,
   inTimeToFrame,

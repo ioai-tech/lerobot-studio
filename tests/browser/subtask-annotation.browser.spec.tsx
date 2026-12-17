@@ -27,7 +27,7 @@ function segmentTitles(host: HTMLElement): string[] {
   return Array.from(host.querySelectorAll('[aria-label="Subtasks"] [role="listitem"]'))
     .map((element) => element.getAttribute('title') ?? '')
     .filter((title) => title.length > 0 && !title.startsWith('Unlabeled'))
-    .map((title) => title.replace(/ \d+–\d+$/, ''));
+    .map((title) => title.replace(/(?: · [\d:.]+–[\d:.]+| \d+–\d+)$/, ''));
 }
 
 type DatasetStatus = {

@@ -62,6 +62,12 @@ export interface LeRobotAnnotationProps {
   /** Review state of a segment a person creates. @defaultValue 'confirmed' */
   newSegmentReview?: ReviewState;
   /**
+   * Lock segment structure (create, delete, split, merge, boundary edits) while
+   * keeping subtask editing, task, editable custom fields, confirm, and
+   * undo/redo enabled.
+   */
+  structureReadOnly?: boolean;
+  /**
    * Makes a Confirm (`A`, Confirm, Confirm all) an undo step. Undo (Ctrl/⌘+Z,
    * the Undo button) calls this with `{ op: 'unconfirm', episodeIndex, ids }`
    * (the segments that Confirm confirmed); the host applies it like a change

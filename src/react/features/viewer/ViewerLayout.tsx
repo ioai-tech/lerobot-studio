@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { cn } from '@/ui';
 import { firstVisualAspectRatio, stackedCameraPanelHeight } from '@/core';
 import { ResizableSidebar } from '../../components/Sidebar/ResizableSidebar';
@@ -51,6 +52,8 @@ const LazyDockviewLayout = lazyChunk(
 
 export type ViewerLayoutProps = {
   showSidebar?: boolean;
+  /** Allow collapsing and expanding the left sidebar to 0px in horizontal layout. @defaultValue false */
+  collapsibleSidebar?: boolean;
   showPlaybackBar?: boolean;
   className?: string;
   /** Sidebar content when data is loaded. Defaults to EpisodeSidebar via caller. */
@@ -90,6 +93,7 @@ const SCROLL_STACKED_LIST_MIN_PX = 240;
  */
 export function ViewerLayout({
   showSidebar = true,
+  collapsibleSidebar = false,
   showPlaybackBar = true,
   className,
   sidebar,
@@ -129,8 +133,11 @@ export function ViewerLayout({
     [dockPanelHeight, scrollStacked],
   );
 
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const hasData = info !== null && episodes.length > 0;
   const shouldShowSidebar = hasData && showSidebar && Boolean(sidebar);
+  const canCollapseSidebar = shouldShowSidebar && collapsibleSidebar && !stacked;
+  const isSidebarCollapsed = canCollapseSidebar && sidebarCollapsed;
 
   const activeTask = tasks.find(
     (task) => task.phase !== 'ready' && task.phase !== 'idle' && task.phase !== 'error',
@@ -150,32 +157,53 @@ export function ViewerLayout({
       if (!retryEpisode()) clearError();
     });
 
-  const sidebarElement = shouldShowSidebar ? (
-    <ResizableSidebar
-      key="sidebar"
-      orientation={stacked ? 'vertical' : 'horizontal'}
-      defaultWidth={256}
-      minWidth={200}
-      maxWidth={600}
-      handleLabel={t('sidebar.resizeHandle')}
-      className="min-w-0 overflow-hidden"
-      defaultStackedHeight={
-        scrollDock
-          ? Math.max(SCROLL_STACKED_LIST_MIN_PX, Math.round(layoutBox.height * STACKED_LIST_SHARE))
-          : undefined
-      }
-    >
-      {sidebarHeader}
-      {hostChrome ? <div className="shrink-0 border-b border-border/50">{hostChrome}</div> : null}
-      <div className="flex flex-1 min-h-0 flex-col overflow-hidden">{sidebar}</div>
-    </ResizableSidebar>
-  ) : null;
+  const sidebarElement =
+    shouldShowSidebar && !isSidebarCollapsed ? (
+      <ResizableSidebar
+        key="sidebar"
+        orientation={stacked ? 'vertical' : 'horizontal'}
+        defaultWidth={256}
+        minWidth={200}
+        maxWidth={600}
+        handleLabel={t('sidebar.resizeHandle')}
+        className="min-w-0 overflow-hidden"
+        defaultStackedHeight={
+          scrollDock
+            ? Math.max(
+                SCROLL_STACKED_LIST_MIN_PX,
+                Math.round(layoutBox.height * STACKED_LIST_SHARE),
+              )
+            : undefined
+        }
+      >
+        {sidebarHeader}
+        {hostChrome ? <div className="shrink-0 border-b border-border/50">{hostChrome}</div> : null}
+        <div className="flex flex-1 min-h-0 flex-col overflow-hidden">{sidebar}</div>
+      </ResizableSidebar>
+    ) : null;
 
   const mainElement = (
     <div
       key="main"
-      className={cn('flex flex-col min-w-0', scrollDock ? 'flex-none' : 'flex-1 min-h-0')}
+      className={cn('relative flex flex-col min-w-0', scrollDock ? 'flex-none' : 'flex-1 min-h-0')}
     >
+      {canCollapseSidebar ? (
+        <button
+          type="button"
+          onClick={() => setSidebarCollapsed((prev) => !prev)}
+          aria-label={isSidebarCollapsed ? t('sidebar.expand') : t('sidebar.collapse')}
+          aria-expanded={!isSidebarCollapsed}
+          title={isSidebarCollapsed ? t('sidebar.expand') : t('sidebar.collapse')}
+          data-testid="lerobot-sidebar-toggle"
+          className="absolute top-1/2 left-0 z-30 flex h-8 w-4 -translate-y-1/2 items-center justify-center rounded-r-sm border border-border bg-background/95 text-muted-foreground shadow-xs transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {isSidebarCollapsed ? (
+            <ChevronRight className="h-3 w-3" aria-hidden />
+          ) : (
+            <ChevronLeft className="h-3 w-3" aria-hidden />
+          )}
+        </button>
+      ) : null}
       <div
         className={cn(
           'min-w-0 overflow-hidden relative',

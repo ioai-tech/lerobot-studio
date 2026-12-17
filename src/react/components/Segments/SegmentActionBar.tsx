@@ -381,6 +381,7 @@ export const SegmentActionBar: React.FC = () => {
   const selected = segments.selected;
   const segment = selected?.segment ?? null;
   const editable = segments.canEdit && Boolean(segment) && !segment?.readOnly;
+  const structureEditable = segments.canEditStructure && Boolean(segment) && !segment?.readOnly;
   const display = segment ? shownReviewDisplay(segment, segments.segmentReview) : null;
   const hasReviewCta = segments.canEdit && segments.segmentReview;
   const { density, showConfirmAllInline, showNoticePill } = useBarLayout(barRef, hasReviewCta);
@@ -413,20 +414,20 @@ export const SegmentActionBar: React.FC = () => {
   const showKeysInline = density !== 'compact';
 
   const overflowItems: OverflowItem[] = [
-    ...(segments.canEdit && !showSetInOutInline
+    ...(segments.canEditStructure && !showSetInOutInline
       ? [
           {
             shortcut: 'setIn' as const,
             label: t('segments.actions.setIn'),
             onSelect: () => segments.setEdgeAtPlayhead('start'),
-            disabled: !editable,
+            disabled: !structureEditable,
             group: 'edit' as const,
           },
           {
             shortcut: 'setOut' as const,
             label: t('segments.actions.setOut'),
             onSelect: () => segments.setEdgeAtPlayhead('end'),
-            disabled: !editable,
+            disabled: !structureEditable,
             group: 'edit' as const,
           },
         ]
@@ -449,7 +450,7 @@ export const SegmentActionBar: React.FC = () => {
           },
         ]
       : []),
-    ...(editable
+    ...(structureEditable
       ? [
           {
             shortcut: 'nudgeBack' as const,
@@ -539,6 +540,9 @@ export const SegmentActionBar: React.FC = () => {
   ];
 
   const markingSubtask = segments.subtaskStart != null;
+  const showEditGroup =
+    segments.canEditStructure ||
+    (segments.canEdit && segments.canEditSubtasks && showSubtaskInline);
 
   return (
     <div
@@ -547,50 +551,54 @@ export const SegmentActionBar: React.FC = () => {
       data-testid="lerobot-segment-actions"
       data-density={density}
     >
-      {segments.canEdit ? (
+      {showEditGroup ? (
         <div
           role="group"
           aria-label={t('segments.title')}
           className="flex shrink-0 items-center gap-0.5"
         >
-          <QuickActionButton
-            shortcut="new"
-            label={t('segments.actions.new')}
-            icon={<Plus className="size-3.5" />}
-            onClick={segments.createAtPlayhead}
-          />
-          {showSetInOutInline ? (
+          {segments.canEditStructure ? (
             <>
               <QuickActionButton
-                shortcut="setIn"
-                label={t('segments.actions.setIn')}
-                icon={<ArrowLeftToLine className="size-3.5" />}
-                onClick={() => segments.setEdgeAtPlayhead('start')}
-                disabled={!editable}
+                shortcut="new"
+                label={t('segments.actions.new')}
+                icon={<Plus className="size-3.5" />}
+                onClick={segments.createAtPlayhead}
+              />
+              {showSetInOutInline ? (
+                <>
+                  <QuickActionButton
+                    shortcut="setIn"
+                    label={t('segments.actions.setIn')}
+                    icon={<ArrowLeftToLine className="size-3.5" />}
+                    onClick={() => segments.setEdgeAtPlayhead('start')}
+                    disabled={!structureEditable}
+                  />
+                  <QuickActionButton
+                    shortcut="setOut"
+                    label={t('segments.actions.setOut')}
+                    icon={<ArrowRightToLine className="size-3.5" />}
+                    onClick={() => segments.setEdgeAtPlayhead('end')}
+                    disabled={!structureEditable}
+                  />
+                </>
+              ) : null}
+              <QuickActionButton
+                shortcut="split"
+                label={t('segments.actions.split')}
+                icon={<Scissors className="size-3.5" />}
+                onClick={segments.splitAtPlayhead}
+                disabled={segments.episodeSegments.length === 0}
               />
               <QuickActionButton
-                shortcut="setOut"
-                label={t('segments.actions.setOut')}
-                icon={<ArrowRightToLine className="size-3.5" />}
-                onClick={() => segments.setEdgeAtPlayhead('end')}
-                disabled={!editable}
+                shortcut="merge"
+                label={t('segments.actions.merge')}
+                icon={<Merge className="size-3.5" />}
+                onClick={segments.mergeWithNext}
+                disabled={!structureEditable}
               />
             </>
           ) : null}
-          <QuickActionButton
-            shortcut="split"
-            label={t('segments.actions.split')}
-            icon={<Scissors className="size-3.5" />}
-            onClick={segments.splitAtPlayhead}
-            disabled={segments.episodeSegments.length === 0}
-          />
-          <QuickActionButton
-            shortcut="merge"
-            label={t('segments.actions.merge')}
-            icon={<Merge className="size-3.5" />}
-            onClick={segments.mergeWithNext}
-            disabled={!editable}
-          />
           {segments.canEditSubtasks && showSubtaskInline ? (
             markingSubtask ? (
               <QuickActionButton
@@ -609,20 +617,20 @@ export const SegmentActionBar: React.FC = () => {
               />
             )
           ) : null}
-          <QuickActionButton
-            shortcut="delete"
-            label={t('segments.actions.delete')}
-            icon={<Trash2 className="size-3.5" />}
-            onClick={segments.deleteSelected}
-            disabled={!editable}
-            destructive
-          />
+          {segments.canEditStructure ? (
+            <QuickActionButton
+              shortcut="delete"
+              label={t('segments.actions.delete')}
+              icon={<Trash2 className="size-3.5" />}
+              onClick={segments.deleteSelected}
+              disabled={!structureEditable}
+              destructive
+            />
+          ) : null}
         </div>
       ) : null}
 
-      {segments.canEdit ? (
-        <span className="mx-1 h-4 w-px shrink-0 bg-border/80" aria-hidden />
-      ) : null}
+      {showEditGroup ? <span className="mx-1 h-4 w-px shrink-0 bg-border/80" aria-hidden /> : null}
 
       {/* Navigation & Loop group */}
       <div className="flex shrink-0 items-center gap-0.5">

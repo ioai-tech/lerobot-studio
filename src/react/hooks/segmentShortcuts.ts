@@ -36,6 +36,8 @@ export interface SegmentShortcut {
   edit: boolean;
   /** Part of the segment review UI: absent with `segmentReview={false}`. */
   review?: boolean;
+  /** Mutates segment structure or boundaries: disabled with `annotation.structureReadOnly`. */
+  structure?: boolean;
 }
 
 type KeyLike = Pick<KeyboardEvent, 'key' | 'code' | 'shiftKey' | 'altKey' | 'ctrlKey' | 'metaKey'>;
@@ -43,16 +45,16 @@ type KeyLike = Pick<KeyboardEvent, 'key' | 'code' | 'shiftKey' | 'altKey' | 'ctr
 export const SEGMENT_SHORTCUTS: readonly SegmentShortcut[] = [
   { id: 'confirm', keys: ['A'], edit: true, review: true },
   { id: 'confirmAll', keys: ['Shift+A'], edit: true, review: true },
-  { id: 'delete', keys: ['R', 'Delete'], edit: true },
-  { id: 'split', keys: ['S'], edit: true },
-  { id: 'merge', keys: ['M'], edit: true },
-  { id: 'setIn', keys: ['['], edit: true },
-  { id: 'setOut', keys: [']'], edit: true },
-  { id: 'nudgeBack', keys: [','], edit: true },
-  { id: 'nudgeForward', keys: ['.'], edit: true },
-  { id: 'nudgeBackSecond', keys: ['Alt+,'], edit: true },
-  { id: 'nudgeForwardSecond', keys: ['Alt+.'], edit: true },
-  { id: 'new', keys: ['N'], edit: true },
+  { id: 'delete', keys: ['R', 'Delete'], edit: true, structure: true },
+  { id: 'split', keys: ['S'], edit: true, structure: true },
+  { id: 'merge', keys: ['M'], edit: true, structure: true },
+  { id: 'setIn', keys: ['['], edit: true, structure: true },
+  { id: 'setOut', keys: [']'], edit: true, structure: true },
+  { id: 'nudgeBack', keys: [','], edit: true, structure: true },
+  { id: 'nudgeForward', keys: ['.'], edit: true, structure: true },
+  { id: 'nudgeBackSecond', keys: ['Alt+,'], edit: true, structure: true },
+  { id: 'nudgeForwardSecond', keys: ['Alt+.'], edit: true, structure: true },
+  { id: 'new', keys: ['N'], edit: true, structure: true },
   { id: 'nextUncovered', keys: ['G'], edit: false },
   { id: 'next', keys: ['J'], edit: false },
   { id: 'previous', keys: ['K'], edit: false },

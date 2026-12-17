@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, ChevronUp, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, ChevronUp, Sparkles, X } from 'lucide-react';
 import {
   frameToInTime,
   frameToOutTime,
@@ -8,10 +8,11 @@ import {
   outTimeToFrame,
   segmentNumber,
   segmentTaskHint,
+  segmentTaskSuggestion,
   type AnnotationField,
   type Segment,
 } from '@/core';
-import { cn } from '@/ui';
+import { Button, cn } from '@/ui';
 import { useLeRobotData, useLeRobotSegments } from '../../contexts/LeRobotContext';
 import { TimeField } from './TimeField';
 import { useNoticeText, useOriginText } from './annotationText';
@@ -271,11 +272,14 @@ function FieldControl({
           'flex min-w-0 text-xs',
           stacked ? 'items-baseline justify-between gap-2' : 'items-center gap-1',
         )}
+        data-field-value={field.id}
       >
         <span className="shrink-0 text-[11px] font-medium text-muted-foreground">
           {field.label}
         </span>
-        <span className="truncate text-foreground">{text || '—'}</span>
+        <span className="truncate text-foreground" title={text || undefined}>
+          {text || '—'}
+        </span>
       </div>
     );
   }
@@ -322,12 +326,23 @@ export const SegmentInspector: React.FC<SegmentInspectorProps> = ({ layout = 'si
   const noticeText = useNoticeText();
   const originText = useOriginText();
   const [collapsed, setCollapsed] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
 
   const fps = info?.fps || 30;
   const selected = segments.selected;
   const segment = selected?.segment ?? null;
   const taskHint = segment ? segmentTaskHint(segment) : null;
+  const taskSuggestion = segment ? segmentTaskSuggestion(segment) : null;
   const editable = segments.canEdit && !segment?.readOnly;
+  const structureEditable = editable && segments.canEditStructure;
+  const primaryFields = useMemo(
+    () => segments.fields.filter((field) => field.section !== 'details'),
+    [segments.fields],
+  );
+  const detailFields = useMemo(
+    () => segments.fields.filter((field) => field.section === 'details'),
+    [segments.fields],
+  );
   const number = useMemo(
     () => (selected ? segmentNumber(segments.doc, selected.episodeIndex, selected.segment.id) : 0),
     [segments.doc, selected],
@@ -486,34 +501,96 @@ export const SegmentInspector: React.FC<SegmentInspectorProps> = ({ layout = 'si
             >
               {editable ? (
                 <>
+                  {structureEditable ? (
+                    <div
+                      className={cn(
+                        isSidebar ? 'grid grid-cols-2 gap-2' : 'flex flex-wrap items-start gap-2',
+                      )}
+                    >
+                      <TimeField
+                        label={t('segments.inspector.in')}
+                        value={frameToInTime(segment.startFrame, fps)}
+                        stacked={isSidebar}
+                        onCommit={(text) => commitTime('start', text)}
+                      />
+                      <TimeField
+                        label={t('segments.inspector.out')}
+                        value={frameToOutTime(segment.endFrame, fps)}
+                        stacked={isSidebar}
+                        onCommit={(text) => commitTime('end', text)}
+                      />
+                    </div>
+                  ) : (
+                    <div
+                      className="flex min-w-0 items-baseline justify-between gap-2 text-xs"
+                      data-testid="lerobot-segment-static-range"
+                    >
+                      <span className="shrink-0 text-[11px] font-medium text-muted-foreground">
+                        {t('segments.inspector.range')}
+                      </span>
+                      <span className="font-mono tabular-nums text-foreground">
+                        {frameToInTime(segment.startFrame, fps)}–
+                        {frameToOutTime(segment.endFrame, fps)}
+                      </span>
+                    </div>
+                  )}
                   <div
                     className={cn(
-                      isSidebar ? 'grid grid-cols-2 gap-2' : 'flex flex-wrap items-start gap-2',
+                      'flex min-w-0 flex-col gap-1.5',
+                      isSidebar ? 'w-full' : 'min-w-48 flex-1',
                     )}
                   >
-                    <TimeField
-                      label={t('segments.inspector.in')}
-                      value={frameToInTime(segment.startFrame, fps)}
+                    <TextCommitInput
+                      label={t('segments.inspector.task')}
+                      value={segment.task ?? ''}
+                      placeholder={taskHint ?? t('segments.inspector.taskPlaceholder')}
                       stacked={isSidebar}
-                      onCommit={(text) => commitTime('start', text)}
+                      onCommit={(text) =>
+                        segments.updateSegment(segment.id, {
+                          task: text.trim() === '' ? null : text,
+                        })
+                      }
+                      className="w-full"
                     />
-                    <TimeField
-                      label={t('segments.inspector.out')}
-                      value={frameToOutTime(segment.endFrame, fps)}
-                      stacked={isSidebar}
-                      onCommit={(text) => commitTime('end', text)}
-                    />
+                    {taskSuggestion ? (
+                      <div
+                        className="flex min-w-0 items-start justify-between gap-2 rounded-md border border-border/60 bg-muted/40 px-2 py-1.5 text-xs"
+                        data-testid="lerobot-task-suggestion"
+                      >
+                        <div className="flex min-w-0 flex-1 items-start gap-1.5">
+                          <Sparkles
+                            className="mt-0.5 h-3 w-3 shrink-0 text-muted-foreground"
+                            aria-hidden
+                          />
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <p
+                              className="text-[11px] leading-snug text-foreground"
+                              title={taskSuggestion.text}
+                            >
+                              {taskSuggestion.text}
+                            </p>
+                            {taskSuggestion.badge ? (
+                              <span className="inline-flex rounded bg-muted px-1 py-0.5 font-mono text-[10px] font-medium leading-none text-muted-foreground">
+                                {taskSuggestion.badge}
+                              </span>
+                            ) : null}
+                          </div>
+                        </div>
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="secondary"
+                          className="h-6 shrink-0 px-2 text-[11px]"
+                          onClick={() =>
+                            segments.updateSegment(segment.id, { task: taskSuggestion.text })
+                          }
+                          data-testid="lerobot-task-suggestion-apply"
+                        >
+                          {taskSuggestion.actionLabel ?? t('segments.inspector.applySuggestion')}
+                        </Button>
+                      </div>
+                    ) : null}
                   </div>
-                  <TextCommitInput
-                    label={t('segments.inspector.task')}
-                    value={segment.task ?? ''}
-                    placeholder={taskHint ?? t('segments.inspector.taskPlaceholder')}
-                    stacked={isSidebar}
-                    onCommit={(text) =>
-                      segments.updateSegment(segment.id, { task: text.trim() === '' ? null : text })
-                    }
-                    className={isSidebar ? 'w-full' : 'min-w-48 flex-1'}
-                  />
                 </>
               ) : (
                 <div
@@ -538,7 +615,7 @@ export const SegmentInspector: React.FC<SegmentInspectorProps> = ({ layout = 'si
                 </div>
               )}
 
-              {segments.fields.length > 0 ? (
+              {primaryFields.length > 0 ? (
                 <div
                   className={cn(
                     isSidebar
@@ -546,16 +623,65 @@ export const SegmentInspector: React.FC<SegmentInspectorProps> = ({ layout = 'si
                       : 'flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5',
                   )}
                 >
-                  {segments.fields.map((field) => (
+                  {primaryFields.map((field) => (
                     <FieldControl
                       key={field.id}
                       field={field}
                       segment={segment}
-                      editable={editable}
+                      editable={editable && !field.readOnly}
                       stacked={isSidebar}
                       onChange={(value) => segments.setFieldValue(field.id, value)}
                     />
                   ))}
+                </div>
+              ) : null}
+
+              {detailFields.length > 0 ? (
+                <div
+                  className={cn(
+                    isSidebar
+                      ? 'flex min-w-0 flex-col gap-1.5 border-t border-border/40 pt-2'
+                      : 'flex min-w-0 flex-col gap-1.5',
+                  )}
+                >
+                  <button
+                    type="button"
+                    className="flex w-full items-center gap-1 text-left text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 rounded-sm"
+                    aria-expanded={detailsOpen}
+                    onClick={() => setDetailsOpen((prev) => !prev)}
+                    data-testid="lerobot-segment-details-toggle"
+                  >
+                    {detailsOpen ? (
+                      <ChevronDown className="size-3 shrink-0" aria-hidden />
+                    ) : (
+                      <ChevronRight className="size-3 shrink-0" aria-hidden />
+                    )}
+                    <span>{t('segments.inspector.details')}</span>
+                    <span className="font-mono text-[10px] tabular-nums">
+                      ({detailFields.length})
+                    </span>
+                  </button>
+                  {detailsOpen ? (
+                    <div
+                      className={cn(
+                        isSidebar
+                          ? 'flex min-w-0 flex-col gap-1.5 pl-4'
+                          : 'flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5 pl-4',
+                      )}
+                      data-testid="lerobot-segment-details"
+                    >
+                      {detailFields.map((field) => (
+                        <FieldControl
+                          key={field.id}
+                          field={field}
+                          segment={segment}
+                          editable={editable && !field.readOnly}
+                          stacked={isSidebar}
+                          onChange={(value) => segments.setFieldValue(field.id, value)}
+                        />
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
             </div>
@@ -568,7 +694,9 @@ export const SegmentInspector: React.FC<SegmentInspectorProps> = ({ layout = 'si
             isSidebar && 'px-3 py-1.5',
           )}
         >
-          {segments.canEdit ? t('segments.inspector.noneEditable') : t('segments.inspector.none')}
+          {segments.canEditStructure
+            ? t('segments.inspector.noneEditable')
+            : t('segments.inspector.none')}
         </p>
       )}
     </section>

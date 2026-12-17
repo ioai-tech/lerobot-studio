@@ -1,7 +1,20 @@
-import React, { useEffect, useId, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, Ban, CircleDot, CircleCheck, Lock, Plus } from 'lucide-react';
 import {
+  AlertTriangle,
+  Ban,
+  CircleDot,
+  CircleCheck,
+  Layers,
+  Lock,
+  Pencil,
+  Plus,
+  Trash2,
+} from 'lucide-react';
+import {
+  colorForSubtaskLabel,
+  defaultNewSubtaskRange,
+  formatSubtaskFrameRange,
   frameToInTime,
   frameToOutTime,
   getEpisodeSegments,
@@ -9,11 +22,21 @@ import {
   matchesSegmentFilter,
   segmentIssueMarkers,
   segmentTaskHint,
+  sortSubtaskSegments,
+  subtaskLabelHint,
   reviewProgress,
+  type Segment,
   type SegmentFilter,
 } from '@/core';
 import { Button, cn, Tooltip, TooltipContent, TooltipTrigger } from '@/ui';
-import { useLeRobotData, useLeRobotSegments } from '../../contexts/LeRobotContext';
+import {
+  useLeRobotData,
+  useLeRobotPlayback,
+  useLeRobotSegments,
+  useLeRobotSelection,
+  useLeRobotSubtask,
+  useLeRobotUi,
+} from '../../contexts/LeRobotContext';
 import { onRadioGroupKeyDown, radioTabIndex } from './radioGroup';
 import { REVIEW_TEXT, shownReviewDisplay } from './reviewDisplay';
 import { useOriginText } from './annotationText';
@@ -25,6 +48,210 @@ const FILTER_KEYS: Record<SegmentFilter, string> = {
   to_review: 'segments.filter.toReview',
   issues: 'segments.filter.issues',
 };
+
+/** Compact scrollable subtask list nested directly under the selected segment row. */
+function SegmentSubtaskList({
+  segment,
+  episodeIndex,
+  fps,
+  canEdit,
+}: {
+  segment: Segment;
+  episodeIndex: number;
+  fps: number;
+  canEdit: boolean;
+}) {
+  const { t } = useTranslation();
+  const { getFrameIndex, subscribeFrameIndex } = useLeRobotData();
+  const { selectedEpisodeIndex } = useLeRobotSelection();
+  const { setFrameIndex, setPlaying } = useLeRobotPlayback();
+  const segments = useLeRobotSegments();
+  const { currentSegments, knownLabels, beginPendingRange, cancelPending, removeSegment } =
+    useLeRobotSubtask();
+  const { setEditingSubtaskIndex, setSubtaskDialogOpen } = useLeRobotUi();
+
+  const sorted = useMemo(() => sortSubtaskSegments(segment.subtasks), [segment.subtasks]);
+
+  const findActiveIndex = useCallback(
+    (frame: number) =>
+      selectedEpisodeIndex === episodeIndex
+        ? sorted.findIndex((item) => frame >= item.startFrame && frame <= item.endFrame)
+        : -1,
+    [episodeIndex, selectedEpisodeIndex, sorted],
+  );
+
+  const [activeIndex, setActiveIndex] = useState<number>(() => findActiveIndex(getFrameIndex()));
+
+  useEffect(() => {
+    setActiveIndex(findActiveIndex(getFrameIndex()));
+    return subscribeFrameIndex((frame) => {
+      const next = findActiveIndex(frame);
+      setActiveIndex((prev) => (prev === next ? prev : next));
+    });
+  }, [findActiveIndex, getFrameIndex, subscribeFrameIndex]);
+
+  if (sorted.length === 0 && !canEdit) return null;
+
+  const findEpisodeSubtaskIndex = (subtask: Segment['subtasks'][number]): number =>
+    currentSegments.findIndex(
+      (item) =>
+        item.startFrame === subtask.startFrame &&
+        item.endFrame === subtask.endFrame &&
+        item.label === subtask.label,
+    );
+
+  const handleAddSubtask = () => {
+    const range = defaultNewSubtaskRange(segment, getFrameIndex());
+    if (!range) {
+      segments.showNotice('segments.notice.subtaskFull');
+      return;
+    }
+    setEditingSubtaskIndex(null);
+    setPlaying(false);
+    if (beginPendingRange(range.startFrame, range.endFrame)) {
+      setSubtaskDialogOpen(true);
+    } else {
+      segments.showNotice('segments.notice.subtaskInvalid', undefined, 'error');
+    }
+  };
+
+  const handleEditSubtask = (subtask: Segment['subtasks'][number]) => {
+    const index = findEpisodeSubtaskIndex(subtask);
+    if (index < 0) return;
+    cancelPending();
+    setEditingSubtaskIndex(index);
+    setPlaying(false);
+    setSubtaskDialogOpen(true);
+  };
+
+  const handleDeleteSubtask = (subtask: Segment['subtasks'][number]) => {
+    const index = findEpisodeSubtaskIndex(subtask);
+    if (index < 0) return;
+    removeSegment(index);
+  };
+
+  return (
+    <div
+      className="border-t border-border/30 pl-3 pr-2 py-1.5"
+      data-testid="lerobot-segment-subtasks-section"
+    >
+      <div className="flex items-center justify-between gap-1.5 pb-1">
+        <span className="flex min-w-0 items-center gap-1 text-[10px] font-medium text-muted-foreground">
+          <span className="truncate">{t('segments.subtasks.title')}</span>
+          <span className="font-mono tabular-nums">({sorted.length})</span>
+        </span>
+        {canEdit ? (
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            className="h-5 w-5 shrink-0 px-0 has-[>svg]:px-0 text-muted-foreground hover:text-foreground"
+            onClick={handleAddSubtask}
+            aria-label={t('segments.subtasks.add')}
+            title={t('segments.subtasks.add')}
+            data-testid="lerobot-subtask-add"
+          >
+            <Plus className="h-3 w-3" />
+          </Button>
+        ) : null}
+      </div>
+      {sorted.length === 0 ? (
+        <p className="py-1 text-[11px] text-muted-foreground">{t('segments.subtasks.empty')}</p>
+      ) : (
+        <ul
+          className="max-h-44 space-y-0.5 overflow-y-auto"
+          aria-label={t('segments.subtasks.listLabel')}
+          data-testid="lerobot-segment-subtasks"
+        >
+          {sorted.map((subtask, index) => {
+            const hint = subtaskLabelHint(subtask);
+            const shown = subtask.label || hint || '';
+            const color = colorForSubtaskLabel(shown, knownLabels);
+            const timeRange = formatSubtaskFrameRange(subtask.startFrame, subtask.endFrame, fps);
+            const isActive = index === activeIndex;
+            return (
+              <li
+                key={`${subtask.startFrame}-${subtask.endFrame}-${subtask.label}`}
+                data-subtask-index={index}
+                data-active={isActive ? 'true' : undefined}
+                className={cn(
+                  'group flex items-center gap-1 rounded-md transition-colors',
+                  isActive ? 'bg-primary/10 text-foreground' : 'hover:bg-accent/50',
+                )}
+              >
+                <button
+                  type="button"
+                  className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 py-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60"
+                  onClick={() => {
+                    if (selectedEpisodeIndex === episodeIndex) {
+                      setFrameIndex(subtask.startFrame);
+                    }
+                  }}
+                  title={`${shown} · ${timeRange}`}
+                  aria-current={isActive ? 'true' : undefined}
+                >
+                  <span
+                    className="h-2 w-2 shrink-0 rounded-full"
+                    style={{ backgroundColor: color }}
+                    aria-hidden
+                  />
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span
+                      className={cn(
+                        'truncate text-[11px] leading-tight',
+                        hint ? 'italic text-muted-foreground' : 'font-medium text-foreground/90',
+                      )}
+                      data-label-hint={hint ? '' : undefined}
+                    >
+                      {shown}
+                    </span>
+                    <span className="font-mono text-[10px] leading-tight tabular-nums text-foreground/80">
+                      {timeRange}
+                    </span>
+                  </span>
+                </button>
+                {canEdit ? (
+                  <span className="flex shrink-0 items-center gap-0.5 pr-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="ghost"
+                      className="h-5 w-5 px-0 has-[>svg]:px-0 text-muted-foreground hover:text-foreground"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        handleEditSubtask(subtask);
+                      }}
+                      aria-label={t('segments.subtasks.edit', { label: shown })}
+                      title={t('segments.subtasks.edit', { label: shown })}
+                      data-testid="lerobot-subtask-edit"
+                    >
+                      <Pencil className="h-3 w-3" />
+                    </Button>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="ghost"
+                      className="h-5 w-5 px-0 has-[>svg]:px-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        handleDeleteSubtask(subtask);
+                      }}
+                      aria-label={t('segments.subtasks.delete', { label: shown })}
+                      title={t('segments.subtasks.delete', { label: shown })}
+                      data-testid="lerobot-subtask-delete-row"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </Button>
+                  </span>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 /** "N / M confirmed" with a bar, over the document's segments that are not excluded. */
 export function SegmentProgress() {
@@ -121,7 +348,7 @@ export const SegmentList: React.FC<{ episodeIndex: number; showTitle?: boolean }
                 </span>
               ) : null}
             </div>
-            {segments.canEdit ? (
+            {segments.canEditStructure ? (
               <Tooltip>
                 <TooltipTrigger
                   render={
@@ -179,7 +406,7 @@ export const SegmentList: React.FC<{ episodeIndex: number; showTitle?: boolean }
       </div>
       {all.length === 0 ? (
         <p className="px-3 pb-3 text-xs leading-relaxed text-muted-foreground">
-          {segments.canEdit ? t('segments.empty') : t('segments.emptyReadOnly')}
+          {segments.canEditStructure ? t('segments.empty') : t('segments.emptyReadOnly')}
         </p>
       ) : visible.length === 0 ? (
         <p className="px-3 pb-3 text-xs text-muted-foreground">{t('segments.emptyFilter')}</p>
@@ -241,6 +468,18 @@ export const SegmentList: React.FC<{ episodeIndex: number; showTitle?: boolean }
                     <span className="font-mono text-[11px] tabular-nums">{time}</span>
                     {segment.readOnly ? (
                       <Lock className="h-3 w-3 shrink-0" aria-label={t('segments.readOnly')} />
+                    ) : null}
+                    {!selected && segment.subtasks.length > 0 ? (
+                      <span
+                        className="ml-auto inline-flex shrink-0 items-center gap-0.5 rounded bg-muted px-1 py-0.5 font-mono text-[10px] tabular-nums text-muted-foreground"
+                        title={t('segments.subtasks.countBadge', {
+                          count: segment.subtasks.length,
+                        })}
+                        data-testid="lerobot-segment-subtask-count"
+                      >
+                        <Layers className="h-2.5 w-2.5" aria-hidden />
+                        {segment.subtasks.length}
+                      </span>
                     ) : null}
                   </span>
                   <span
@@ -304,6 +543,14 @@ export const SegmentList: React.FC<{ episodeIndex: number; showTitle?: boolean }
                     </span>
                   ) : null}
                 </button>
+                {selected ? (
+                  <SegmentSubtaskList
+                    segment={segment}
+                    episodeIndex={episodeIndex}
+                    fps={fps}
+                    canEdit={segments.canEditSubtasks && !segment.readOnly}
+                  />
+                ) : null}
               </li>
             );
           })}

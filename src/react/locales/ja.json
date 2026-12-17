@@ -124,7 +124,9 @@
     "save": "保存",
     "rangeTrack": "サブタスク",
     "resizeBoundary": "境界を移動",
-    "unlabeledGap": "未ラベル {{start}}–{{end}}"
+    "unlabeledGap": "未ラベル {{start}}–{{end}}",
+    "errorOutOfBounds": "範囲は {{min}}–{{max}} の内側に収めてください。",
+    "errorOverlapNamed": "サブタスク「{{label}}」と重複しています。"
   },
   "health": {
     "noData": "データセットを読み込むとヘルスチェックを表示します",
@@ -920,7 +922,19 @@
       "timeInvalid": "m:ss.cc 形式で入力してください（例: 0:47.50）",
       "addTag": "{{field}} に追加",
       "addTagPlaceholder": "追加…",
-      "removeTag": "{{tag}} を削除"
+      "removeTag": "{{tag}} を削除",
+      "range": "範囲",
+      "applySuggestion": "適用",
+      "details": "詳細"
+    },
+    "subtasks": {
+      "title": "サブタスク",
+      "listLabel": "セグメントのサブタスク",
+      "add": "サブタスクを追加",
+      "edit": "サブタスク「{{label}}」を編集",
+      "delete": "サブタスク「{{label}}」を削除",
+      "empty": "サブタスクはまだありません。",
+      "countBadge": "{count} 件のサブタスク"
     },
     "actions": {
       "new": "新規",
@@ -987,6 +1001,7 @@
       "subtaskInvalid": "サブタスクは重複できません。",
       "subtaskOutside": "サブタスクは 1 つのセグメント内に収める必要があります。",
       "subtaskNeedsSegment": "先にセグメントを追加してください。サブタスクはセグメントに属します。",
+      "subtaskFull": "このセグメントのすべてのフレームがすでにサブタスクで覆われています。",
       "suggestionsApplied": "{count} 件の提案セグメントをレビュー用に追加しました。",
       "excludedNotConfirmed": "除外されたセグメントは確認できません。",
       "nextToReview": "次の要レビュー：#{{n}}。",
@@ -998,6 +1013,7 @@
       "SEGMENT_ID_TAKEN": "そのセグメント ID は使用済みです。",
       "SEGMENT_ID_INVALID": "セグメントに ID がありません。",
       "SEGMENT_READ_ONLY": "このセグメントは読み取り専用です。",
+      "STRUCTURE_READ_ONLY": "セグメント構造はロックされています。",
       "RANGE_INVALID": "イン はアウト以前である必要があります。",
       "RANGE_OUTSIDE_EPISODE": "範囲がエピソードの外にあります。",
       "SEGMENT_OVERLAP": "セグメントは重複できません。",
@@ -1006,6 +1022,7 @@
       "SUBTASK_OVERLAP": "サブタスクは重複できません。",
       "FIELD_UNKNOWN": "このフィールドは使用できません。",
       "FIELD_INVALID": "このフィールドにその値は使えません。",
+      "FIELD_READ_ONLY": "このフィールドは読み取り専用です。",
       "PATCH_INVALID": "この変更は無効です。",
       "SPLIT_OUTSIDE_SEGMENT": "セグメント内の最初のフレームより後で分割してください。",
       "MERGE_NOT_ADJACENT": "隣り合うセグメントだけを結合できます。",
